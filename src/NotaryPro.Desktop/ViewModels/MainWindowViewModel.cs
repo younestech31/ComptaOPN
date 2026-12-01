@@ -433,6 +433,12 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             SelectedMovementFileId = Files.FirstOrDefault()?.Id;
         }
+
+        // File status changes are reflected in the command states even when
+        // the selected file identifier itself did not change.
+        (CloseSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+        (ArchiveSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+        _filesView.Refresh();
     }
 
     private static bool TryParseAmount(string? raw, out decimal amount)
