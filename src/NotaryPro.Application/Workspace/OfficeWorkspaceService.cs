@@ -1,0 +1,123 @@
+using NotaryPro.Application.Abstractions;
+using NotaryPro.Application.Exceptions;
+using NotaryPro.Application.Workspace.Models;
+using NotaryPro.Application.Workspace.Requests;
+using NotaryPro.Domain.Files;
+using NotaryPro.Domain.Treasury;
+using NotaryPro.Domain.ValueObjects;
+
+namespace NotaryPro.Application.Workspace;
+
+public sealed class OfficeWorkspaceService(
+    IOfficeFileRepository officeFiles,
+    ICashMovementRepository movements,
+    IClock clock) : IOfficeWorkspaceService
+{
+    public async Task<IReadOnlyList<OfficeFileListItem>> GetFilesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var entities = await officeFiles.ListAsync(cancellationToken);
+        return entities.Select(ToListItem).ToArray();
+    }
+
+    public async Task<IReadOnlyList<CashMovementListItem>> GetRecentMovementsAsync(
+        int take = 50,
+        CancellationToken cancellationToken = default)
+    {
+        if (take is < 1 or > 500)
+        {
+            throw new ArgumentOutOfRangeException(nameof(take), "The requested page size must be between 1 and 500.");
+        }
+
+        var files = await officeFiles.ListAsync(cancellationToken);
+        var fileReferences = files.ToDictionary(file => file.Id, file => file.Reference);
+        var rows = await movements.ListRecentAsync(take, cancellationToken);
+
+        return rows
+            .Select(movement => ToListItem(
+                movement,
+                fileReferences.GetValueOrDefault(movement.OfficeFileId, "ملف غير معروف")))
+            .ToArray();
+    }
+
+    public async Task<OfficeDashboardSnapshot> GetDashboardAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var files = await officeFiles.ListAsync(cancellationToken);
+        var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
+        var totalMovements = await movements.CountAsync(cancellationToken);
+        var movementsToday = await movements.CountOnDateAsync(today, cancellationToken);
+
+        return new OfficeDashboardSnapshot(
+            files.Count,
+            files.Count(file => file.Status == OfficeFileStatus.Open),
+            totalMovements,
+            movementsToday);
+    }
+
+    public async Task<OfficeFileListItem> CreateFileAsync(
+        CreateOfficeFileRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var entity = OfficeFile.Create(
+            request.Reference,
+            request.Title,
+            request.OpenedOn,
+            clock.UtcNow);
+
+        await officeFiles.AddAsync(entity, cancellationToken);
+        return ToListItem(entity);
+    }
+
+    public async Task<CashMovementListItem> RegisterMovementAsync(
+        RegisterCashMovementRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var officeFile = await officeFiles.GetByIdAsync(request.OfficeFileId, cancellationToken);
+        if (officeFile is null)
+        {
+            throw new OfficeFileNotFoundException(request.OfficeFileId);
+        }
+
+        var amount = Money.FromDinars(request.AmountInDinars);
+        var movement = CashMovement.Create(
+            request.OfficeFileId,
+            request.Kind,
+            request.PaymentMethod,
+            amount,
+            request.OccurredOn,
+            request.Reference,
+            request.Notes,
+            clock.UtcNow);
+
+        await movements.AddAsync(movement, cancellationToken);
+        return ToListItem(movement, officeFile.Reference);
+    }
+
+    private static OfficeFileListItem ToListItem(OfficeFile officeFile) =>
+        new(
+            officeFile.Id,
+            officeFile.Reference,
+            officeFile.Title,
+            officeFile.OpenedOn,
+            officeFile.Status);
+
+    private static CashMovementListItem ToListItem(
+        CashMovement movement,
+        string officeFileReference) =>
+        new(
+            movement.Id,
+            movement.OfficeFileId,
+            officeFileReference,
+            movement.Kind,
+            movement.PaymentMethod,
+            movement.Amount,
+            movement.OccurredOn,
+            movement.Reference,
+            false,
+            movement.RecordedAtUtc);
+}
