@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
+using System.Windows.Data;
 using System.Windows.Input;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Application.Workspace.Requests;
@@ -13,6 +15,7 @@ public sealed class MainWindowViewModel : ObservableObject
 {
     private readonly IOfficeWorkspaceService _workspace;
     private readonly IOfficePartyService _partyService;
+    private readonly ICollectionView _filesView;
     private string _newFileReference = string.Empty;
     private string _newFileTitle = string.Empty;
     private DateTime? _newFileDate = DateTime.Today;
@@ -23,6 +26,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _movementAmountText = string.Empty;
     private string _movementReference = string.Empty;
     private string _partyFullName = string.Empty;
+    private string _fileSearchText = string.Empty;
     private string _statusMessage = "جارٍ تحميل بيانات العرض التجريبية...";
     private int _totalFiles;
     private int _openFiles;
@@ -37,6 +41,10 @@ public sealed class MainWindowViewModel : ObservableObject
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
         AddPartyCommand = new AsyncRelayCommand(AddPartyAsync);
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
+        CloseSelectedFileCommand = new AsyncRelayCommand(CloseSelectedFileAsync, CanCloseSelectedFile);
+        ArchiveSelectedFileCommand = new AsyncRelayCommand(ArchiveSelectedFileAsync, CanArchiveSelectedFile);
+        _filesView = new ListCollectionView(Files);
+        _filesView.Filter = FilterFile;
 
         MovementKindOptions =
         [
@@ -67,6 +75,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<OfficeFileRow> Files { get; } = [];
     public ObservableCollection<MovementRow> Movements { get; } = [];
     public ObservableCollection<PartyRow> Parties { get; } = [];
+    public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
     public IReadOnlyList<ChoiceItem<PaymentMethod>> PaymentMethodOptions { get; }
@@ -76,6 +85,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand RegisterMovementCommand { get; }
     public ICommand AddPartyCommand { get; }
     public ICommand RefreshCommand { get; }
+    public ICommand CloseSelectedFileCommand { get; }
+    public ICommand ArchiveSelectedFileCommand { get; }
 
     public string NewFileReference
     {
@@ -98,7 +109,26 @@ public sealed class MainWindowViewModel : ObservableObject
     public Guid? SelectedMovementFileId
     {
         get => _selectedMovementFileId;
-        set => SetProperty(ref _selectedMovementFileId, value);
+        set
+        {
+            if (SetProperty(ref _selectedMovementFileId, value))
+            {
+                (CloseSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+                (ArchiveSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    public string FileSearchText
+    {
+        get => _fileSearchText;
+        set
+        {
+            if (SetProperty(ref _fileSearchText, value))
+            {
+                _filesView.Refresh();
+            }
+        }
     }
 
     public MovementKind SelectedMovementKind
@@ -223,6 +253,67 @@ public sealed class MainWindowViewModel : ObservableObject
         catch (Exception exception)
         {
             StatusMessage = $"تعذر إضافة الملف: {exception.Message}";
+        }
+    }
+
+    private bool FilterFile(object item)
+    {
+        if (item is not OfficeFileRow file)
+            return false;
+
+        var query = FileSearchText.Trim();
+        if (query.Length == 0)
+            return true;
+
+        return file.Reference.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            || file.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+    }
+
+    private bool CanCloseSelectedFile() =>
+        SelectedMovementFileId is Guid id
+        && Files.Any(file => file.Id == id && file.StatusLabel == "مفتوح");
+
+    private bool CanArchiveSelectedFile() =>
+        SelectedMovementFileId is Guid id
+        && Files.Any(file => file.Id == id && file.StatusLabel == "مغلق");
+
+    private async Task CloseSelectedFileAsync()
+    {
+        if (SelectedMovementFileId is not Guid id)
+        {
+            StatusMessage = "اختر ملفاً أولاً.";
+            return;
+        }
+
+        try
+        {
+            var file = await _workspace.CloseFileAsync(id);
+            await RefreshAsync();
+            StatusMessage = $"تم غلق الملف {file.Reference}.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر غلق الملف: {exception.Message}";
+        }
+    }
+
+    private async Task ArchiveSelectedFileAsync()
+    {
+        if (SelectedMovementFileId is not Guid id)
+        {
+            StatusMessage = "اختر ملفاً أولاً.";
+            return;
+        }
+
+        try
+        {
+            var file = await _workspace.ArchiveFileAsync(id);
+            await RefreshAsync();
+            StatusMessage = $"تمت أرشفة الملف {file.Reference}.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذرت أرشفة الملف: {exception.Message}";
         }
     }
 

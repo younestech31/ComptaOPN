@@ -14,13 +14,10 @@ public sealed class InMemoryOfficeFileRepository : IOfficeFileRepository
     {
         ArgumentNullException.ThrowIfNull(officeFile);
         await _gate.WaitAsync(cancellationToken);
-
         try
         {
             if (_byReference.ContainsKey(officeFile.Reference))
-            {
                 throw new DuplicateOfficeFileReferenceException(officeFile.Reference);
-            }
 
             _byId.Add(officeFile.Id, officeFile);
             _byReference.Add(officeFile.Reference, officeFile.Id);
@@ -31,13 +28,16 @@ public sealed class InMemoryOfficeFileRepository : IOfficeFileRepository
         }
     }
 
-    public async Task<OfficeFile?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task UpdateAsync(OfficeFile officeFile, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(officeFile);
         await _gate.WaitAsync(cancellationToken);
-
         try
         {
-            return _byId.GetValueOrDefault(id);
+            if (!_byId.ContainsKey(officeFile.Id))
+                throw new KeyNotFoundException($"Office file '{officeFile.Id}' does not exist.");
+
+            _byId[officeFile.Id] = officeFile;
         }
         finally
         {
@@ -45,19 +45,20 @@ public sealed class InMemoryOfficeFileRepository : IOfficeFileRepository
         }
     }
 
+    public async Task<OfficeFile?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try { return _byId.GetValueOrDefault(id); }
+        finally { _gate.Release(); }
+    }
+
     public async Task<IReadOnlyList<OfficeFile>> ListAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
-
         try
         {
-            return _byId.Values
-                .OrderByDescending(file => file.CreatedAtUtc)
-                .ToArray();
+            return _byId.Values.OrderByDescending(file => file.CreatedAtUtc).ToArray();
         }
-        finally
-        {
-            _gate.Release();
-        }
+        finally { _gate.Release(); }
     }
 }

@@ -13,6 +13,12 @@ public interface IOfficeWorkspaceService
     Task<OfficeFileListItem> CreateFileAsync(
         CreateOfficeFileRequest request,
         CancellationToken cancellationToken = default);
+    Task<OfficeFileListItem> CloseFileAsync(
+        Guid officeFileId,
+        CancellationToken cancellationToken = default);
+    Task<OfficeFileListItem> ArchiveFileAsync(
+        Guid officeFileId,
+        CancellationToken cancellationToken = default);
     Task<CashMovementListItem> RegisterMovementAsync(
         RegisterCashMovementRequest request,
         CancellationToken cancellationToken = default);

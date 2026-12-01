@@ -77,6 +77,32 @@ public sealed class OfficeWorkspaceServiceTests
                 new AddOfficePartyRequest(Guid.NewGuid(), "طرف تجريبي", OfficePartyRole.Other)));
     }
 
+    [Fact]
+    public async Task CloseFile_ChangesAnOpenFileToClosed()
+    {
+        var service = CreateService();
+        var file = await service.CreateFileAsync(
+            new CreateOfficeFileRequest("CASE-CLOSE", "ملف تجريبي", new DateOnly(2026, 12, 2)));
+
+        var closed = await service.CloseFileAsync(file.Id);
+
+        Assert.Equal(NotaryPro.Domain.Files.OfficeFileStatus.Closed, closed.Status);
+    }
+
+    [Fact]
+    public async Task ArchiveFile_RequiresClosingTheFileFirst()
+    {
+        var service = CreateService();
+        var file = await service.CreateFileAsync(
+            new CreateOfficeFileRequest("CASE-ARCHIVE", "ملف تجريبي", new DateOnly(2026, 12, 2)));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ArchiveFileAsync(file.Id));
+
+        await service.CloseFileAsync(file.Id);
+        var archived = await service.ArchiveFileAsync(file.Id);
+        Assert.Equal(NotaryPro.Domain.Files.OfficeFileStatus.Archived, archived.Status);
+    }
+
     private static IOfficeWorkspaceService CreateService()
     {
         var clock = new FixedClock(DateTimeOffset.Parse("2026-12-02T12:00:00Z"));

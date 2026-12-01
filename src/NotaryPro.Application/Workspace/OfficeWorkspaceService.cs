@@ -25,31 +25,22 @@ public sealed class OfficeWorkspaceService(
         CancellationToken cancellationToken = default)
     {
         if (take is < 1 or > 500)
-        {
             throw new ArgumentOutOfRangeException(nameof(take), "The requested page size must be between 1 and 500.");
-        }
 
         var files = await officeFiles.ListAsync(cancellationToken);
         var fileReferences = files.ToDictionary(file => file.Id, file => file.Reference);
         var rows = await movements.ListRecentAsync(take, cancellationToken);
-
-        return rows
-            .Select(movement => ToListItem(
-                movement,
-                fileReferences.GetValueOrDefault(movement.OfficeFileId, "ملف غير معروف")))
-            .ToArray();
+        return rows.Select(movement => ToListItem(
+            movement,
+            fileReferences.GetValueOrDefault(movement.OfficeFileId, "ملف غير معروف"))).ToArray();
     }
 
     public async Task<OfficeDashboardSnapshot> GetDashboardAsync(
         CancellationToken cancellationToken = default)
     {
         var files = await officeFiles.ListAsync(cancellationToken);
-
-        // Movement dates are entered in the workstation's local calendar.
-        // Convert the UTC clock before comparing them with those dates.
         var localNow = TimeZoneInfo.ConvertTime(clock.UtcNow, TimeZoneInfo.Local);
         var today = DateOnly.FromDateTime(localNow.DateTime);
-
         var totalMovements = await movements.CountAsync(cancellationToken);
         var movementsToday = await movements.CountOnDateAsync(today, cancellationToken);
 
@@ -65,14 +56,28 @@ public sealed class OfficeWorkspaceService(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-
-        var entity = OfficeFile.Create(
-            request.Reference,
-            request.Title,
-            request.OpenedOn,
-            clock.UtcNow);
-
+        var entity = OfficeFile.Create(request.Reference, request.Title, request.OpenedOn, clock.UtcNow);
         await officeFiles.AddAsync(entity, cancellationToken);
+        return ToListItem(entity);
+    }
+
+    public async Task<OfficeFileListItem> CloseFileAsync(
+        Guid officeFileId,
+        CancellationToken cancellationToken = default)
+    {
+        var entity = await GetRequiredFileAsync(officeFileId, cancellationToken);
+        entity.Close();
+        await officeFiles.UpdateAsync(entity, cancellationToken);
+        return ToListItem(entity);
+    }
+
+    public async Task<OfficeFileListItem> ArchiveFileAsync(
+        Guid officeFileId,
+        CancellationToken cancellationToken = default)
+    {
+        var entity = await GetRequiredFileAsync(officeFileId, cancellationToken);
+        entity.Archive();
+        await officeFiles.UpdateAsync(entity, cancellationToken);
         return ToListItem(entity);
     }
 
@@ -81,48 +86,29 @@ public sealed class OfficeWorkspaceService(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-
-        var officeFile = await officeFiles.GetByIdAsync(request.OfficeFileId, cancellationToken);
-        if (officeFile is null)
-        {
-            throw new OfficeFileNotFoundException(request.OfficeFileId);
-        }
-
+        var officeFile = await GetRequiredFileAsync(request.OfficeFileId, cancellationToken);
         var amount = Money.FromDinars(request.AmountInDinars);
         var movement = CashMovement.Create(
-            request.OfficeFileId,
-            request.Kind,
-            request.PaymentMethod,
-            amount,
-            request.OccurredOn,
-            request.Reference,
-            request.Notes,
-            clock.UtcNow);
-
+            request.OfficeFileId, request.Kind, request.PaymentMethod, amount,
+            request.OccurredOn, request.Reference, request.Notes, clock.UtcNow);
         await movements.AddAsync(movement, cancellationToken);
         return ToListItem(movement, officeFile.Reference);
     }
 
-    private static OfficeFileListItem ToListItem(OfficeFile officeFile) =>
-        new(
-            officeFile.Id,
-            officeFile.Reference,
-            officeFile.Title,
-            officeFile.OpenedOn,
-            officeFile.Status);
+    private async Task<OfficeFile> GetRequiredFileAsync(Guid officeFileId, CancellationToken cancellationToken)
+    {
+        if (officeFileId == Guid.Empty)
+            throw new ArgumentException("A valid office file identifier is required.", nameof(officeFileId));
 
-    private static CashMovementListItem ToListItem(
-        CashMovement movement,
-        string officeFileReference) =>
+        var entity = await officeFiles.GetByIdAsync(officeFileId, cancellationToken);
+        return entity ?? throw new OfficeFileNotFoundException(officeFileId);
+    }
+
+    private static OfficeFileListItem ToListItem(OfficeFile officeFile) =>
+        new(officeFile.Id, officeFile.Reference, officeFile.Title, officeFile.OpenedOn, officeFile.Status);
+
+    private static CashMovementListItem ToListItem(CashMovement movement, string officeFileReference) =>
         new(
-            movement.Id,
-            movement.OfficeFileId,
-            officeFileReference,
-            movement.Kind,
-            movement.PaymentMethod,
-            movement.Amount,
-            movement.OccurredOn,
-            movement.Reference,
-            false,
-            movement.RecordedAtUtc);
+            movement.Id, movement.OfficeFileId, officeFileReference, movement.Kind, movement.PaymentMethod,
+            movement.Amount, movement.OccurredOn, movement.Reference, false, movement.RecordedAtUtc);
 }
