@@ -2,6 +2,7 @@ using NotaryPro.Application.Abstractions;
 using NotaryPro.Application.Exceptions;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Application.Workspace.Requests;
+using NotaryPro.Domain.Parties;
 using NotaryPro.Domain.Treasury;
 using NotaryPro.Infrastructure.InMemory;
 
@@ -13,13 +14,8 @@ public sealed class OfficeWorkspaceServiceTests
     public async Task CreateFile_RejectsDuplicateReferencesIgnoringCase()
     {
         var service = CreateService();
-        var request = new CreateOfficeFileRequest(
-            "CASE-001",
-            "ملف تجريبي",
-            new DateOnly(2026, 12, 2));
-
+        var request = new CreateOfficeFileRequest("CASE-001", "ملف تجريبي", new DateOnly(2026, 12, 2));
         await service.CreateFileAsync(request);
-
         await Assert.ThrowsAsync<DuplicateOfficeFileReferenceException>(
             () => service.CreateFileAsync(request with { Reference = "case-001" }));
     }
@@ -28,17 +24,10 @@ public sealed class OfficeWorkspaceServiceTests
     public async Task RegisterMovement_RequiresAnExistingFile()
     {
         var service = CreateService();
-
         await Assert.ThrowsAsync<OfficeFileNotFoundException>(() =>
-            service.RegisterMovementAsync(
-                new RegisterCashMovementRequest(
-                    Guid.NewGuid(),
-                    MovementKind.Receipt,
-                    PaymentMethod.Cash,
-                    100m,
-                    new DateOnly(2026, 12, 2),
-                    null,
-                    null)));
+            service.RegisterMovementAsync(new RegisterCashMovementRequest(
+                Guid.NewGuid(), MovementKind.Receipt, PaymentMethod.Cash, 100m,
+                new DateOnly(2026, 12, 2), null, null)));
     }
 
     [Fact]
@@ -46,23 +35,46 @@ public sealed class OfficeWorkspaceServiceTests
     {
         var service = CreateService();
         var file = await service.CreateFileAsync(
-            new CreateOfficeFileRequest(
-                "CASE-002",
-                "ملف تجريبي",
-                new DateOnly(2026, 12, 2)));
-
+            new CreateOfficeFileRequest("CASE-002", "ملف تجريبي", new DateOnly(2026, 12, 2)));
         var movement = await service.RegisterMovementAsync(
-            new RegisterCashMovementRequest(
-                file.Id,
-                MovementKind.Expense,
-                PaymentMethod.Cash,
-                1250.50m,
-                new DateOnly(2026, 12, 2),
-                "DOC-001",
-                null));
+            new RegisterCashMovementRequest(file.Id, MovementKind.Expense, PaymentMethod.Cash,
+                1250.50m, new DateOnly(2026, 12, 2), "DOC-001", null));
 
         Assert.Equal(125050, movement.Amount.Centimes);
         Assert.False(movement.IsSettlementConfirmed);
+    }
+
+    [Fact]
+    public async Task AddParty_AssociatesPartyWithAnExistingFile()
+    {
+        var clock = new FixedClock(DateTimeOffset.Parse("2026-12-02T12:00:00Z"));
+        var files = new InMemoryOfficeFileRepository();
+        var partyRepository = new InMemoryOfficePartyRepository();
+        var workspace = new OfficeWorkspaceService(files, new InMemoryCashMovementRepository(), clock);
+        var partyService = new OfficePartyService(files, partyRepository, clock);
+        var file = await workspace.CreateFileAsync(
+            new CreateOfficeFileRequest("CASE-003", "ملف بيع تجريبي", new DateOnly(2026, 12, 2)));
+
+        var party = await partyService.AddPartyAsync(
+            new AddOfficePartyRequest(file.Id, "مشتري تجريبي", OfficePartyRole.Buyer));
+
+        Assert.Equal(file.Id, party.OfficeFileId);
+        Assert.Equal("مشتري تجريبي", party.FullName);
+        Assert.Equal(OfficePartyRole.Buyer, party.Role);
+        Assert.Single(await partyService.GetPartiesAsync());
+    }
+
+    [Fact]
+    public async Task AddParty_RejectsUnknownFile()
+    {
+        var files = new InMemoryOfficeFileRepository();
+        var partyService = new OfficePartyService(
+            files, new InMemoryOfficePartyRepository(),
+            new FixedClock(DateTimeOffset.Parse("2026-12-02T12:00:00Z")));
+
+        await Assert.ThrowsAsync<OfficeFileNotFoundException>(() =>
+            partyService.AddPartyAsync(
+                new AddOfficePartyRequest(Guid.NewGuid(), "طرف تجريبي", OfficePartyRole.Other)));
     }
 
     private static IOfficeWorkspaceService CreateService()

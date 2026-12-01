@@ -14,6 +14,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<OfficeFileRecord> OfficeFiles => Set<OfficeFileRecord>();
     public DbSet<CashMovementRecord> CashMovements => Set<CashMovementRecord>();
     public DbSet<OfficePartyRecord> OfficeParties => Set<OfficePartyRecord>();
+    public DbSet<OfficePartyRecord> OfficeParties => Set<OfficePartyRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -48,6 +49,10 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.HasMany(file => file.Movements)
                 .WithOne(movement => movement.OfficeFile)
                 .HasForeignKey(movement => movement.OfficeFileId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(file => file.Parties)
+                .WithOne(party => party.OfficeFile)
+                .HasForeignKey(party => party.OfficeFileId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasMany(file => file.Parties)
                 .WithOne(party => party.OfficeFile)
@@ -93,6 +98,17 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.Property(party => party.CreatedAtUtcUnixMs).IsRequired();
             entity.HasIndex(party => party.OfficeFileId).HasDatabaseName("IX_office_parties_file");
         });
+
+        modelBuilder.Entity<OfficePartyRecord>(entity =>
+        {
+            entity.ToTable("office_parties", table =>
+                table.HasCheckConstraint("CK_office_parties_full_name", "length(trim(full_name)) > 0"));
+            entity.HasKey(party => party.Id);
+            entity.Property(party => party.FullName).HasMaxLength(180).IsRequired();
+            entity.Property(party => party.Role).HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(party => party.CreatedAtUtcUnixMs).IsRequired();
+            entity.HasIndex(party => party.OfficeFileId).HasDatabaseName("IX_office_parties_file");
+        });
     }
 }
 
@@ -105,6 +121,7 @@ public sealed class OfficeFileRecord
     public OfficeFileStatus Status { get; set; }
     public long CreatedAtUtcUnixMs { get; set; }
     public ICollection<CashMovementRecord> Movements { get; set; } = new List<CashMovementRecord>();
+    public ICollection<OfficePartyRecord> Parties { get; set; } = new List<OfficePartyRecord>();
     public ICollection<OfficePartyRecord> Parties { get; set; } = new List<OfficePartyRecord>();
 }
 
@@ -123,6 +140,17 @@ public sealed class CashMovementRecord
     public bool IsSettlementConfirmed { get; set; }
     public string? ConfirmationReference { get; set; }
     public long? ConfirmedAtUtcUnixMs { get; set; }
+}
+
+
+public sealed class OfficePartyRecord
+{
+    public Guid Id { get; set; }
+    public Guid OfficeFileId { get; set; }
+    public OfficeFileRecord? OfficeFile { get; set; }
+    public string FullName { get; set; } = string.Empty;
+    public OfficePartyRole Role { get; set; }
+    public long CreatedAtUtcUnixMs { get; set; }
 }
 
 

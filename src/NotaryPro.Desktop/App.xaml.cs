@@ -14,23 +14,18 @@ public partial class App : System.Windows.Application
 
         try
         {
-            // The first UI milestone intentionally uses volatile repositories only.
-            // Real office data must not be entered until encryption is wired and tested.
             var files = new InMemoryOfficeFileRepository();
             var movements = new InMemoryCashMovementRepository();
             var parties = new InMemoryOfficePartyRepository();
             var clock = new SystemClock();
-            var service = new OfficeWorkspaceService(files, movements, clock);
+
+            var workspace = new OfficeWorkspaceService(files, movements, clock);
             var partyService = new OfficePartyService(files, parties, clock);
-            var viewModel = new MainWindowViewModel(service, partyService);
+            var viewModel = new MainWindowViewModel(workspace, partyService);
 
             await viewModel.InitializeAsync();
 
-            var window = new MainWindow
-            {
-                DataContext = viewModel
-            };
-
+            var window = new MainWindow { DataContext = viewModel };
             MainWindow = window;
             window.Show();
         }
@@ -41,7 +36,6 @@ public partial class App : System.Windows.Application
                 "ComptaOPN",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
-
             Shutdown(-1);
         }
     }
