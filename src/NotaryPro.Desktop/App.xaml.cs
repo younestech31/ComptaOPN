@@ -18,8 +18,11 @@ public partial class App : System.Windows.Application
             // Real office data must not be entered until encryption is wired and tested.
             var files = new InMemoryOfficeFileRepository();
             var movements = new InMemoryCashMovementRepository();
-            var service = new OfficeWorkspaceService(files, movements, new SystemClock());
-            var viewModel = new MainWindowViewModel(service);
+            var parties = new InMemoryOfficePartyRepository();
+            var clock = new SystemClock();
+            var service = new OfficeWorkspaceService(files, movements, clock);
+            var partyService = new OfficePartyService(files, parties, clock);
+            var viewModel = new MainWindowViewModel(service, partyService);
 
             await viewModel.InitializeAsync();
 

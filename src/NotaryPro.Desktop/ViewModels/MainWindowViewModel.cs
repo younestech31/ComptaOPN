@@ -4,6 +4,7 @@ using System.Windows.Input;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Application.Workspace.Requests;
 using NotaryPro.Domain.Files;
+using NotaryPro.Domain.Parties;
 using NotaryPro.Domain.Treasury;
 
 namespace NotaryPro.Desktop.ViewModels;
@@ -11,6 +12,7 @@ namespace NotaryPro.Desktop.ViewModels;
 public sealed class MainWindowViewModel : ObservableObject
 {
     private readonly IOfficeWorkspaceService _workspace;
+    private readonly IOfficePartyService _partyService;
     private string _newFileReference = string.Empty;
     private string _newFileTitle = string.Empty;
     private DateTime? _newFileDate = DateTime.Today;
@@ -19,23 +21,36 @@ public sealed class MainWindowViewModel : ObservableObject
     private PaymentMethod _selectedPaymentMethod = PaymentMethod.Cash;
     private string _movementAmountText = string.Empty;
     private string _movementReference = string.Empty;
+    private string _partyFullName = string.Empty;
+    private OfficePartyRole _selectedPartyRole = OfficePartyRole.Other;
     private string _statusMessage = "جارٍ تحميل بيانات العرض التجريبية...";
     private int _totalFiles;
     private int _openFiles;
     private int _totalMovements;
 
-    public MainWindowViewModel(IOfficeWorkspaceService workspace)
+    public MainWindowViewModel(IOfficeWorkspaceService workspace, IOfficePartyService partyService)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
+        AddPartyCommand = new AsyncRelayCommand(AddPartyAsync);
 
         MovementKindOptions =
         [
             new ChoiceItem<MovementKind>(MovementKind.Receipt, "مقبوض"),
             new ChoiceItem<MovementKind>(MovementKind.Expense, "مصروف")
+        ];
+
+        PartyRoleOptions =
+        [
+            new ChoiceItem<OfficePartyRole>(OfficePartyRole.Buyer, "مشتري"),
+            new ChoiceItem<OfficePartyRole>(OfficePartyRole.Seller, "بائع"),
+            new ChoiceItem<OfficePartyRole>(OfficePartyRole.Applicant, "طالب"),
+            new ChoiceItem<OfficePartyRole>(OfficePartyRole.Representative, "ممثل"),
+            new ChoiceItem<OfficePartyRole>(OfficePartyRole.Other, "طرف آخر")
         ];
 
         PaymentMethodOptions =
@@ -51,13 +66,16 @@ public sealed class MainWindowViewModel : ObservableObject
 
     public ObservableCollection<OfficeFileRow> Files { get; } = [];
     public ObservableCollection<MovementRow> Movements { get; } = [];
+    public ObservableCollection<PartyRow> Parties { get; } = [];
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
     public IReadOnlyList<ChoiceItem<PaymentMethod>> PaymentMethodOptions { get; }
+    public IReadOnlyList<ChoiceItem<OfficePartyRole>> PartyRoleOptions { get; }
 
     public ICommand CreateFileCommand { get; }
     public ICommand RegisterMovementCommand { get; }
     public ICommand RefreshCommand { get; }
+    public ICommand AddPartyCommand { get; }
 
     public string NewFileReference
     {
@@ -105,6 +123,18 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         get => _movementReference;
         set => SetProperty(ref _movementReference, value);
+    }
+
+    public string PartyFullName
+    {
+        get => _partyFullName;
+        set => SetProperty(ref _partyFullName, value);
+    }
+
+    public OfficePartyRole SelectedPartyRole
+    {
+        get => _selectedPartyRole;
+        set => SetProperty(ref _selectedPartyRole, value);
     }
 
     public string StatusMessage
@@ -171,6 +201,9 @@ public sealed class MainWindowViewModel : ObservableObject
                 today,
                 "DEMO-EXPENSE-001",
                 "مصروف تجريبي غير معتمد"));
+
+        await _partyService.AddPartyAsync(new AddOfficePartyRequest(first.Id, "مشتري تجريبي", OfficePartyRole.Buyer));
+        await _partyService.AddPartyAsync(new AddOfficePartyRequest(first.Id, "بائع تجريبي", OfficePartyRole.Seller));
     }
 
     private async Task CreateFileAsync()
@@ -238,10 +271,33 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private async Task AddPartyAsync()
+    {
+        try
+        {
+            if (SelectedMovementFileId is null)
+            {
+                StatusMessage = "اختر الملف الذي تريد ربط الطرف به.";
+                return;
+            }
+
+            var party = await _partyService.AddPartyAsync(
+                new AddOfficePartyRequest(SelectedMovementFileId.Value, PartyFullName, SelectedPartyRole));
+            PartyFullName = string.Empty;
+            await RefreshAsync();
+            StatusMessage = $"تمت إضافة الطرف {party.FullName} إلى الملف {party.OfficeFileReference}.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر إضافة الطرف: {exception.Message}";
+        }
+    }
+
     private async Task RefreshAsync()
     {
         var files = await _workspace.GetFilesAsync();
         var movements = await _workspace.GetRecentMovementsAsync(30);
+        var partyItems = await _partyService.GetPartiesAsync();
         var dashboard = await _workspace.GetDashboardAsync();
 
         Files.Clear();
@@ -273,6 +329,12 @@ public sealed class MainWindowViewModel : ObservableObject
                 movement.IsSettlementConfirmed ? "مؤكد يدوياً" : "غير مؤكد"));
         }
 
+        Parties.Clear();
+        foreach (var party in partyItems)
+        {
+            Parties.Add(new PartyRow(party.OfficeFileReference, party.FullName, GetPartyRoleLabel(party.Role)));
+        }
+
         TotalFiles = dashboard.TotalFiles;
         OpenFiles = dashboard.OpenFiles;
         TotalMovements = dashboard.TotalMovements;
@@ -290,6 +352,17 @@ public sealed class MainWindowViewModel : ObservableObject
             || decimal.TryParse(raw, styles, CultureInfo.GetCultureInfo("fr-FR"), out amount)
             || decimal.TryParse(raw, styles, CultureInfo.InvariantCulture, out amount);
     }
+
+    private static string GetPartyRoleLabel(OfficePartyRole role) =>
+        role switch
+        {
+            OfficePartyRole.Buyer => "مشتري",
+            OfficePartyRole.Seller => "بائع",
+            OfficePartyRole.Applicant => "طالب",
+            OfficePartyRole.Representative => "ممثل",
+            OfficePartyRole.Other => "طرف آخر",
+            _ => "غير محدد"
+        };
 
     private static string GetPaymentMethodLabel(PaymentMethod paymentMethod) =>
         paymentMethod switch
@@ -320,3 +393,5 @@ public sealed record MovementRow(
     string PaymentMethodLabel,
     string AmountText,
     string SettlementLabel);
+
+public sealed record PartyRow(string OfficeFileReference, string FullName, string RoleLabel);
