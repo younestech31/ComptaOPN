@@ -1,0 +1,322 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Windows.Input;
+using NotaryPro.Application.Workspace;
+using NotaryPro.Application.Workspace.Requests;
+using NotaryPro.Domain.Files;
+using NotaryPro.Domain.Treasury;
+
+namespace NotaryPro.Desktop.ViewModels;
+
+public sealed class MainWindowViewModel : ObservableObject
+{
+    private readonly IOfficeWorkspaceService _workspace;
+    private string _newFileReference = string.Empty;
+    private string _newFileTitle = string.Empty;
+    private DateTime? _newFileDate = DateTime.Today;
+    private Guid? _selectedMovementFileId;
+    private MovementKind _selectedMovementKind = MovementKind.Receipt;
+    private PaymentMethod _selectedPaymentMethod = PaymentMethod.Cash;
+    private string _movementAmountText = string.Empty;
+    private string _movementReference = string.Empty;
+    private string _statusMessage = "جارٍ تحميل بيانات العرض التجريبية...";
+    private int _totalFiles;
+    private int _openFiles;
+    private int _totalMovements;
+
+    public MainWindowViewModel(IOfficeWorkspaceService workspace)
+    {
+        _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+
+        CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
+        RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
+        RefreshCommand = new AsyncRelayCommand(RefreshAsync);
+
+        MovementKindOptions =
+        [
+            new ChoiceItem<MovementKind>(MovementKind.Receipt, "مقبوض"),
+            new ChoiceItem<MovementKind>(MovementKind.Expense, "مصروف")
+        ];
+
+        PaymentMethodOptions =
+        [
+            new ChoiceItem<PaymentMethod>(PaymentMethod.Cash, "نقداً"),
+            new ChoiceItem<PaymentMethod>(PaymentMethod.BankTransfer, "تحويل"),
+            new ChoiceItem<PaymentMethod>(PaymentMethod.Cheque, "شيك"),
+            new ChoiceItem<PaymentMethod>(PaymentMethod.CertifiedCheque, "شيك مصادق عليه"),
+            new ChoiceItem<PaymentMethod>(PaymentMethod.Card, "بطاقة"),
+            new ChoiceItem<PaymentMethod>(PaymentMethod.Other, "أخرى")
+        ];
+    }
+
+    public ObservableCollection<OfficeFileRow> Files { get; } = [];
+    public ObservableCollection<MovementRow> Movements { get; } = [];
+
+    public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
+    public IReadOnlyList<ChoiceItem<PaymentMethod>> PaymentMethodOptions { get; }
+
+    public ICommand CreateFileCommand { get; }
+    public ICommand RegisterMovementCommand { get; }
+    public ICommand RefreshCommand { get; }
+
+    public string NewFileReference
+    {
+        get => _newFileReference;
+        set => SetProperty(ref _newFileReference, value);
+    }
+
+    public string NewFileTitle
+    {
+        get => _newFileTitle;
+        set => SetProperty(ref _newFileTitle, value);
+    }
+
+    public DateTime? NewFileDate
+    {
+        get => _newFileDate;
+        set => SetProperty(ref _newFileDate, value);
+    }
+
+    public Guid? SelectedMovementFileId
+    {
+        get => _selectedMovementFileId;
+        set => SetProperty(ref _selectedMovementFileId, value);
+    }
+
+    public MovementKind SelectedMovementKind
+    {
+        get => _selectedMovementKind;
+        set => SetProperty(ref _selectedMovementKind, value);
+    }
+
+    public PaymentMethod SelectedPaymentMethod
+    {
+        get => _selectedPaymentMethod;
+        set => SetProperty(ref _selectedPaymentMethod, value);
+    }
+
+    public string MovementAmountText
+    {
+        get => _movementAmountText;
+        set => SetProperty(ref _movementAmountText, value);
+    }
+
+    public string MovementReference
+    {
+        get => _movementReference;
+        set => SetProperty(ref _movementReference, value);
+    }
+
+    public string StatusMessage
+    {
+        get => _statusMessage;
+        private set => SetProperty(ref _statusMessage, value);
+    }
+
+    public int TotalFiles
+    {
+        get => _totalFiles;
+        private set => SetProperty(ref _totalFiles, value);
+    }
+
+    public int OpenFiles
+    {
+        get => _openFiles;
+        private set => SetProperty(ref _openFiles, value);
+    }
+
+    public int TotalMovements
+    {
+        get => _totalMovements;
+        private set => SetProperty(ref _totalMovements, value);
+    }
+
+    public async Task InitializeAsync()
+    {
+        await SeedDemoDataAsync();
+        await RefreshAsync();
+        StatusMessage = "تم تحميل بيانات اصطناعية. كل ما تضيفه مؤقت ويُحذف عند إغلاق التطبيق.";
+    }
+
+    private async Task SeedDemoDataAsync()
+    {
+        var existing = await _workspace.GetFilesAsync();
+        if (existing.Count > 0)
+        {
+            return;
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var first = await _workspace.CreateFileAsync(
+            new CreateOfficeFileRequest("DEMO-2026-001", "ملف سكني تجريبي", today));
+        var second = await _workspace.CreateFileAsync(
+            new CreateOfficeFileRequest("DEMO-2026-002", "ملف متابعة تجريبي", today.AddDays(-2)));
+
+        await _workspace.RegisterMovementAsync(
+            new RegisterCashMovementRequest(
+                first.Id,
+                MovementKind.Receipt,
+                PaymentMethod.BankTransfer,
+                25000m,
+                today,
+                "DEMO-RECEIPT-001",
+                "حركة اصطناعية لاختبار العرض"));
+
+        await _workspace.RegisterMovementAsync(
+            new RegisterCashMovementRequest(
+                second.Id,
+                MovementKind.Expense,
+                PaymentMethod.Cash,
+                1250.50m,
+                today,
+                "DEMO-EXPENSE-001",
+                "مصروف تجريبي غير معتمد"));
+    }
+
+    private async Task CreateFileAsync()
+    {
+        try
+        {
+            if (NewFileDate is null)
+            {
+                StatusMessage = "يرجى تحديد تاريخ فتح الملف.";
+                return;
+            }
+
+            var file = await _workspace.CreateFileAsync(
+                new CreateOfficeFileRequest(
+                    NewFileReference,
+                    NewFileTitle,
+                    DateOnly.FromDateTime(NewFileDate.Value)));
+
+            NewFileReference = string.Empty;
+            NewFileTitle = string.Empty;
+            await RefreshAsync();
+            SelectedMovementFileId = file.Id;
+            StatusMessage = $"تمت إضافة الملف {file.Reference} في الذاكرة المؤقتة.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر إضافة الملف: {exception.Message}";
+        }
+    }
+
+    private async Task RegisterMovementAsync()
+    {
+        try
+        {
+            if (SelectedMovementFileId is null)
+            {
+                StatusMessage = "اختر الملف المرتبط بالحركة.";
+                return;
+            }
+
+            if (!TryParseAmount(MovementAmountText, out var amount))
+            {
+                StatusMessage = "أدخل مبلغاً صحيحاً بالدينار، بحد أقصى منزلتين عشريتين.";
+                return;
+            }
+
+            var movement = await _workspace.RegisterMovementAsync(
+                new RegisterCashMovementRequest(
+                    SelectedMovementFileId.Value,
+                    SelectedMovementKind,
+                    SelectedPaymentMethod,
+                    amount,
+                    DateOnly.FromDateTime(DateTime.Today),
+                    MovementReference,
+                    null));
+
+            MovementAmountText = string.Empty;
+            MovementReference = string.Empty;
+            await RefreshAsync();
+            StatusMessage = $"تم تسجيل الحركة {movement.Id.ToString("N")[..8]} كإدخال تجريبي غير مؤكد.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل الحركة: {exception.Message}";
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        var files = await _workspace.GetFilesAsync();
+        var movements = await _workspace.GetRecentMovementsAsync(30);
+        var dashboard = await _workspace.GetDashboardAsync();
+
+        Files.Clear();
+        foreach (var file in files)
+        {
+            Files.Add(new OfficeFileRow(
+                file.Id,
+                file.Reference,
+                file.Title,
+                file.OpenedOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                file.Status switch
+                {
+                    OfficeFileStatus.Open => "مفتوح",
+                    OfficeFileStatus.Closed => "مغلق",
+                    OfficeFileStatus.Archived => "مؤرشف",
+                    _ => "غير معروف"
+                }));
+        }
+
+        Movements.Clear();
+        foreach (var movement in movements)
+        {
+            Movements.Add(new MovementRow(
+                movement.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                movement.OfficeFileReference,
+                movement.Kind == MovementKind.Receipt ? "مقبوض" : "مصروف",
+                GetPaymentMethodLabel(movement.PaymentMethod),
+                movement.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                movement.IsSettlementConfirmed ? "مؤكد يدوياً" : "غير مؤكد"));
+        }
+
+        TotalFiles = dashboard.TotalFiles;
+        OpenFiles = dashboard.OpenFiles;
+        TotalMovements = dashboard.TotalMovements;
+
+        if (SelectedMovementFileId is null || Files.All(file => file.Id != SelectedMovementFileId))
+        {
+            SelectedMovementFileId = Files.FirstOrDefault()?.Id;
+        }
+    }
+
+    private static bool TryParseAmount(string? raw, out decimal amount)
+    {
+        const NumberStyles styles = NumberStyles.Number;
+        return decimal.TryParse(raw, styles, CultureInfo.CurrentCulture, out amount)
+            || decimal.TryParse(raw, styles, CultureInfo.GetCultureInfo("fr-FR"), out amount)
+            || decimal.TryParse(raw, styles, CultureInfo.InvariantCulture, out amount);
+    }
+
+    private static string GetPaymentMethodLabel(PaymentMethod paymentMethod) =>
+        paymentMethod switch
+        {
+            PaymentMethod.Cash => "نقداً",
+            PaymentMethod.BankTransfer => "تحويل",
+            PaymentMethod.Cheque => "شيك",
+            PaymentMethod.CertifiedCheque => "شيك مصادق عليه",
+            PaymentMethod.Card => "بطاقة",
+            PaymentMethod.Other => "أخرى",
+            _ => "غير محدد"
+        };
+}
+
+public sealed record ChoiceItem<T>(T Value, string Label);
+
+public sealed record OfficeFileRow(
+    Guid Id,
+    string Reference,
+    string Title,
+    string OpenedOnText,
+    string StatusLabel);
+
+public sealed record MovementRow(
+    string OccurredOnText,
+    string OfficeFileReference,
+    string KindLabel,
+    string PaymentMethodLabel,
+    string AmountText,
+    string SettlementLabel);
