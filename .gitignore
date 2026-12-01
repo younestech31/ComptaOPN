@@ -1,0 +1,42 @@
+# Local secrets and sensitive office data must never be committed
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.bak
+*.backup
+*.key
+*.pem
+backups/
+local-data/
+
+# .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+TestResults/
+
+# Certificates, secrets, vaults and operational output
+*.pfx
+*.p12
+*.cer
+*.crt
+*.der
+*.enc
+*.tmp
+*.log
+logs/
+vault/
+dms-vault/
+exports/
+secrets.json
+appsettings.*.json
+!appsettings.json
+!appsettings.example.json
