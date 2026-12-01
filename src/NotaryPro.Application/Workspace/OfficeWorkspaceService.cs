@@ -44,7 +44,12 @@ public sealed class OfficeWorkspaceService(
         CancellationToken cancellationToken = default)
     {
         var files = await officeFiles.ListAsync(cancellationToken);
-        var today = DateOnly.FromDateTime(clock.UtcNow.UtcDateTime);
+
+        // Movement dates are entered in the workstation's local calendar.
+        // Convert the UTC clock before comparing them with those dates.
+        var localNow = TimeZoneInfo.ConvertTime(clock.UtcNow, TimeZoneInfo.Local);
+        var today = DateOnly.FromDateTime(localNow.DateTime);
+
         var totalMovements = await movements.CountAsync(cancellationToken);
         var movementsToday = await movements.CountOnDateAsync(today, cancellationToken);
 
