@@ -37,10 +37,11 @@ public sealed class OfficeWorkspaceServiceTests
         var file = await service.CreateFileAsync(
             new CreateOfficeFileRequest("CASE-002", "ملف تجريبي", new DateOnly(2026, 12, 2)));
         var movement = await service.RegisterMovementAsync(
-            new RegisterCashMovementRequest(file.Id, MovementKind.Expense, PaymentMethod.Cash, FundPool.Office,
+            new RegisterCashMovementRequest(file.Id, MovementKind.Expense, PaymentMethod.Cash, FundPool.ThirdParty,
                 1250.50m, new DateOnly(2026, 12, 2), "DOC-001", null));
 
         Assert.Equal(125050, movement.Amount.Centimes);
+        Assert.Equal(FundPool.ThirdParty, movement.FundPool);
         Assert.False(movement.IsSettlementConfirmed);
     }
 

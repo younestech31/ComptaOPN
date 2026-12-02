@@ -21,6 +21,7 @@ public sealed class CashMovementTests
 
         Assert.Equal(Money.FromDinars(1000m), movement.Amount);
         Assert.Equal(PaymentMethod.Cheque, movement.PaymentMethod);
+        Assert.Equal(FundPool.ThirdParty, movement.FundPool);
     }
 
     [Theory]
@@ -62,6 +63,7 @@ public sealed class CashMovementTests
             Guid.Empty,
             MovementKind.Receipt,
             PaymentMethod.Cash,
+            FundPool.Office,
             Money.FromDinars(10m),
             new DateOnly(2026, 12, 2),
             null,
