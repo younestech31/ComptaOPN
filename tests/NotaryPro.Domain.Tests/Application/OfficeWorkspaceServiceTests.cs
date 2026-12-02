@@ -15,9 +15,9 @@ public sealed class OfficeWorkspaceServiceTests
     {
         var service = CreateService();
         var request = new CreateOfficeFileRequest("CASE-001", "ملف تجريبي", new DateOnly(2026, 12, 2));
-        await service.CreateFileAsync(request);
+        await service.CreateFileAsync(request, TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<DuplicateOfficeFileReferenceException>(
-            () => service.CreateFileAsync(request with { Reference = "case-001" }));
+            () => service.CreateFileAsync(request with { Reference = "case-001" }, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -27,7 +27,7 @@ public sealed class OfficeWorkspaceServiceTests
         await Assert.ThrowsAsync<OfficeFileNotFoundException>(() =>
             service.RegisterMovementAsync(new RegisterCashMovementRequest(
                 Guid.NewGuid(), MovementKind.Receipt, PaymentMethod.Cash, FundPool.Office, 100m,
-                new DateOnly(2026, 12, 2), null, null)));
+                new DateOnly(2026, 12, 2), null, null), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -35,10 +35,10 @@ public sealed class OfficeWorkspaceServiceTests
     {
         var service = CreateService();
         var file = await service.CreateFileAsync(
-            new CreateOfficeFileRequest("CASE-002", "ملف تجريبي", new DateOnly(2026, 12, 2)));
+            new CreateOfficeFileRequest("CASE-002", "ملف تجريبي", new DateOnly(2026, 12, 2)), TestContext.Current.CancellationToken);
         var movement = await service.RegisterMovementAsync(
             new RegisterCashMovementRequest(file.Id, MovementKind.Expense, PaymentMethod.Cash, FundPool.ThirdParty,
-                1250.50m, new DateOnly(2026, 12, 2), "DOC-001", null));
+                1250.50m, new DateOnly(2026, 12, 2), "DOC-001", null), TestContext.Current.CancellationToken);
 
         Assert.Equal(125050, movement.Amount.Centimes);
         Assert.Equal(FundPool.ThirdParty, movement.FundPool);
@@ -54,13 +54,13 @@ public sealed class OfficeWorkspaceServiceTests
         var movementRepository = new InMemoryCashMovementRepository();
         var service = new OfficeWorkspaceService(fileRepository, movementRepository, clock);
         var file = await service.CreateFileAsync(
-            new CreateOfficeFileRequest("CASE-SETTLE", "ملف تسوية تجريبي", new DateOnly(2026, 12, 2)));
+            new CreateOfficeFileRequest("CASE-SETTLE", "ملف تسوية تجريبي", new DateOnly(2026, 12, 2)), TestContext.Current.CancellationToken);
         var movement = await service.RegisterMovementAsync(
             new RegisterCashMovementRequest(
                 file.Id, MovementKind.Receipt, PaymentMethod.Cheque, FundPool.ThirdParty,
-                1000m, new DateOnly(2026, 12, 2), "CHEQUE-100", null));
+                1000m, new DateOnly(2026, 12, 2), "CHEQUE-100", null), TestContext.Current.CancellationToken);
 
-        var confirmed = await service.ConfirmSettlementAsync(movement.Id, "BANK-DEP-100");
+        var confirmed = await service.ConfirmSettlementAsync(movement.Id, "BANK-DEP-100", TestContext.Current.CancellationToken);
 
         Assert.Equal(MovementSettlementStatus.Confirmed, confirmed.SettlementStatus);
         Assert.Equal("BANK-DEP-100", confirmed.SettlementNote);
@@ -76,15 +76,15 @@ public sealed class OfficeWorkspaceServiceTests
         var workspace = new OfficeWorkspaceService(files, new InMemoryCashMovementRepository(), clock);
         var partyService = new OfficePartyService(files, partyRepository, clock);
         var file = await workspace.CreateFileAsync(
-            new CreateOfficeFileRequest("CASE-003", "ملف بيع تجريبي", new DateOnly(2026, 12, 2)));
+            new CreateOfficeFileRequest("CASE-003", "ملف بيع تجريبي", new DateOnly(2026, 12, 2)), TestContext.Current.CancellationToken);
 
         var party = await partyService.AddPartyAsync(
-            new AddOfficePartyRequest(file.Id, "مشتري تجريبي", OfficePartyRole.Buyer));
+            new AddOfficePartyRequest(file.Id, "مشتري تجريبي", OfficePartyRole.Buyer), TestContext.Current.CancellationToken);
 
         Assert.Equal(file.Id, party.OfficeFileId);
         Assert.Equal("مشتري تجريبي", party.FullName);
         Assert.Equal(OfficePartyRole.Buyer, party.Role);
-        Assert.Single(await partyService.GetPartiesAsync());
+        Assert.Single(await partyService.GetPartiesAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class OfficeWorkspaceServiceTests
 
         await Assert.ThrowsAsync<OfficeFileNotFoundException>(() =>
             partyService.AddPartyAsync(
-                new AddOfficePartyRequest(Guid.NewGuid(), "طرف تجريبي", OfficePartyRole.Other)));
+                new AddOfficePartyRequest(Guid.NewGuid(), "طرف تجريبي", OfficePartyRole.Other), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -105,9 +105,9 @@ public sealed class OfficeWorkspaceServiceTests
     {
         var service = CreateService();
         var file = await service.CreateFileAsync(
-            new CreateOfficeFileRequest("CASE-CLOSE", "ملف تجريبي", new DateOnly(2026, 12, 2)));
+            new CreateOfficeFileRequest("CASE-CLOSE", "ملف تجريبي", new DateOnly(2026, 12, 2)), TestContext.Current.CancellationToken);
 
-        var closed = await service.CloseFileAsync(file.Id);
+        var closed = await service.CloseFileAsync(file.Id, TestContext.Current.CancellationToken);
 
         Assert.Equal(NotaryPro.Domain.Files.OfficeFileStatus.Closed, closed.Status);
     }
@@ -117,12 +117,12 @@ public sealed class OfficeWorkspaceServiceTests
     {
         var service = CreateService();
         var file = await service.CreateFileAsync(
-            new CreateOfficeFileRequest("CASE-ARCHIVE", "ملف تجريبي", new DateOnly(2026, 12, 2)));
+            new CreateOfficeFileRequest("CASE-ARCHIVE", "ملف تجريبي", new DateOnly(2026, 12, 2)), TestContext.Current.CancellationToken);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ArchiveFileAsync(file.Id));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ArchiveFileAsync(file.Id, TestContext.Current.CancellationToken));
 
-        await service.CloseFileAsync(file.Id);
-        var archived = await service.ArchiveFileAsync(file.Id);
+        await service.CloseFileAsync(file.Id, TestContext.Current.CancellationToken);
+        var archived = await service.ArchiveFileAsync(file.Id, TestContext.Current.CancellationToken);
         Assert.Equal(NotaryPro.Domain.Files.OfficeFileStatus.Archived, archived.Status);
     }
 
