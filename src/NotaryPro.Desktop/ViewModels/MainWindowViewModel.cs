@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Data;
 using System.Windows.Input;
+using NotaryPro.Application.Abstractions;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Application.Workspace.Requests;
 using NotaryPro.Domain.Files;
@@ -62,6 +63,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly IOfficeDepositService _officeDepositService;
     private readonly ITaxVerificationService _taxVerificationService;
     private readonly IDepositSettlementService _depositSettlementService;
+    private readonly IPromoterPaymentEligibilityService _promoterPaymentEligibilityService;
     private string _newClientName = string.Empty;
     private PartyType _selectedClientType = PartyType.Individual;
     private Guid? _selectedClientId;
@@ -148,6 +150,10 @@ public sealed class MainWindowViewModel : ObservableObject
     private Guid? _selectedStatementLineId;
     private Guid? _selectedReconciliationLedgerEntryId;
     private string _reconciliationSummaryText = "اختر الحساب وأنشئ كشفاً لبدء المطابقة.";
+    private Guid? _selectedEligibilityPromoterId;
+    private DateTime? _promoterEligibilityPeriodStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? _promoterEligibilityPeriodEnd = DateTime.Today;
+    private string _promoterEligibilitySummaryText = "اختر المرقي والفترة لاستخراج المبالغ المرشحة قبل المراجعة والاعتماد.";
 
     public MainWindowViewModel(
         IOfficeWorkspaceService workspace,
@@ -160,7 +166,8 @@ public sealed class MainWindowViewModel : ObservableObject
         IIncomingLoanChequeService incomingLoanChequeService,
         IOfficeDepositService officeDepositService,
         ITaxVerificationService taxVerificationService,
-        IDepositSettlementService depositSettlementService)
+        IDepositSettlementService depositSettlementService,
+        IPromoterPaymentEligibilityService promoterPaymentEligibilityService)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
@@ -173,6 +180,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _officeDepositService = officeDepositService ?? throw new ArgumentNullException(nameof(officeDepositService));
         _taxVerificationService = taxVerificationService ?? throw new ArgumentNullException(nameof(taxVerificationService));
         _depositSettlementService = depositSettlementService ?? throw new ArgumentNullException(nameof(depositSettlementService));
+        _promoterPaymentEligibilityService = promoterPaymentEligibilityService ?? throw new ArgumentNullException(nameof(promoterPaymentEligibilityService));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -212,6 +220,7 @@ public sealed class MainWindowViewModel : ObservableObject
         PrepareDepositSettlementCommand = new AsyncRelayCommand(PrepareDepositSettlementAsync);
         RefreshDepositSettlementsCommand = new AsyncRelayCommand(RefreshAsync);
         RecordSettlementChequeEventCommand = new AsyncRelayCommand(RecordSettlementChequeEventAsync);
+        ExtractPromoterEligibilityCommand = new AsyncRelayCommand(ExtractPromoterEligibilityAsync);
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
@@ -309,6 +318,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<TaxVerificationRow> TaxVerificationRows { get; } = [];
     public ObservableCollection<DepositSettlementRow> DepositSettlementRows { get; } = [];
     public ObservableCollection<DepositSettlementChequeRow> DepositSettlementChequeRows { get; } = [];
+    public ObservableCollection<PromoterPaymentCandidateRow> PromoterPaymentCandidateRows { get; } = [];
+    public ObservableCollection<PromoterPaymentBlockedRow> PromoterPaymentBlockedRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -322,6 +333,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public IReadOnlyList<ChoiceItem<DepositSettlementChequeEventType>> DepositSettlementChequeEventOptions { get; }
     public IReadOnlyList<ChoiceItem<Guid>> SettlementClearingEntryOptions { get; private set; } = [];
     public IReadOnlyList<OfficeDepositRow> SettlementDepositOptions { get; private set; } = [];
+    public IReadOnlyList<ChoiceItem<Guid>> PromoterEligibilityOptions { get; private set; } = [];
 
     public ICommand CreateFileCommand { get; }
     public ICommand RegisterMovementCommand { get; }
@@ -363,6 +375,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand PrepareDepositSettlementCommand { get; }
     public ICommand RefreshDepositSettlementsCommand { get; }
     public ICommand RecordSettlementChequeEventCommand { get; }
+    public ICommand ExtractPromoterEligibilityCommand { get; }
 
     public string NewFileReference
     {
@@ -695,6 +708,10 @@ public sealed class MainWindowViewModel : ObservableObject
     public string TaxVerificationNotes { get => _taxVerificationNotes; set => SetProperty(ref _taxVerificationNotes, value); }
 
     public Guid? SelectedSettlementDepositId { get => _selectedSettlementDepositId; set => SetProperty(ref _selectedSettlementDepositId, value); }
+    public Guid? SelectedEligibilityPromoterId { get => _selectedEligibilityPromoterId; set => SetProperty(ref _selectedEligibilityPromoterId, value); }
+    public DateTime? PromoterEligibilityPeriodStart { get => _promoterEligibilityPeriodStart; set => SetProperty(ref _promoterEligibilityPeriodStart, value); }
+    public DateTime? PromoterEligibilityPeriodEnd { get => _promoterEligibilityPeriodEnd; set => SetProperty(ref _promoterEligibilityPeriodEnd, value); }
+    public string PromoterEligibilitySummaryText { get => _promoterEligibilitySummaryText; private set => SetProperty(ref _promoterEligibilitySummaryText, value); }
     public Guid? SelectedDepositSettlementId
     {
         get => _selectedDepositSettlementId;
@@ -1593,6 +1610,20 @@ public sealed class MainWindowViewModel : ObservableObject
         if (SelectedRoleOfficeFileId is null || Files.All(file => file.Id != SelectedRoleOfficeFileId))
             SelectedRoleOfficeFileId = Files.FirstOrDefault()?.Id;
 
+        var promoterIds = partyFileRoles
+            .Where(relation => relation.Role == PartyFileRoleType.Promoter)
+            .Select(relation => relation.PartyId)
+            .Distinct()
+            .ToHashSet();
+        PromoterEligibilityOptions = clientParties
+            .Where(party => promoterIds.Contains(party.Id))
+            .OrderBy(party => party.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Select(party => new ChoiceItem<Guid>(party.Id, party.DisplayName))
+            .ToArray();
+        if (SelectedEligibilityPromoterId is null
+            || PromoterEligibilityOptions.All(item => item.Value != SelectedEligibilityPromoterId))
+            SelectedEligibilityPromoterId = PromoterEligibilityOptions.FirstOrDefault()?.Value;
+
         PartyFileRoleRows.Clear();
         foreach (var relation in partyFileRoles)
         {
@@ -2013,6 +2044,98 @@ public sealed class MainWindowViewModel : ObservableObject
             _ => "غير معروف"
         };
 
+    private async Task ExtractPromoterEligibilityAsync()
+    {
+        try
+        {
+            if (SelectedEligibilityPromoterId is not Guid promoterId)
+            {
+                StatusMessage = "لا يوجد مرقٍ مرتبط بملفات التوثيق؛ أضف دور مرقٍ للطرف أولاً.";
+                return;
+            }
+
+            if (PromoterEligibilityPeriodStart is null
+                || PromoterEligibilityPeriodEnd is null
+                || PromoterEligibilityPeriodEnd.Value.Date < PromoterEligibilityPeriodStart.Value.Date)
+            {
+                StatusMessage = "حدد بداية ونهاية صحيحتين لفترة استخراج المبالغ.";
+                return;
+            }
+
+            var result = await _promoterPaymentEligibilityService.GetCandidatesAsync(
+                promoterId,
+                DateOnly.FromDateTime(PromoterEligibilityPeriodStart.Value),
+                DateOnly.FromDateTime(PromoterEligibilityPeriodEnd.Value));
+
+            PromoterPaymentCandidateRows.Clear();
+            foreach (var item in result.EligibleCandidates)
+            {
+                PromoterPaymentCandidateRows.Add(new PromoterPaymentCandidateRow(
+                    item.Id,
+                    item.SourceType switch
+                    {
+                        PromoterPaymentCandidateSourceType.BankLoanAllocation => "تمويل قرض بنكي محصّل",
+                        PromoterPaymentCandidateSourceType.ClientReceiptAllocation => "مقبوض زبون مخصص",
+                        PromoterPaymentCandidateSourceType.DepositNet => "صافي وديعة",
+                        _ => "مصدر غير معروف"
+                    },
+                    item.ClientName ?? "—",
+                    item.OfficeFileReference,
+                    item.ProjectReference ?? "—",
+                    item.PropertyUnitReference ?? "—",
+                    item.SourceDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                    item.AllocationDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                    item.SourceReference,
+                    item.FundingReference ?? "—",
+                    item.FundingPartyName ?? "—",
+                    item.SourceAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                    item.OriginalAllocatedAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                    item.CorrectedAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                    item.EligibleAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR"))));
+            }
+
+            PromoterPaymentBlockedRows.Clear();
+            foreach (var item in result.BlockedItems)
+            {
+                PromoterPaymentBlockedRows.Add(new PromoterPaymentBlockedRow(
+                    item.SourceType switch
+                    {
+                        PromoterPaymentCandidateSourceType.BankLoanAllocation => "تمويل قرض بنكي",
+                        PromoterPaymentCandidateSourceType.ClientReceiptAllocation => "مقبوض زبون",
+                        PromoterPaymentCandidateSourceType.DepositNet => "صافي وديعة",
+                        _ => "مصدر غير معروف"
+                    },
+                    item.OfficeFileReference ?? "—",
+                    item.SourceReference,
+                    item.SourceDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                    item.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                    item.Reason));
+            }
+
+            var bankTotal = result.EligibleCandidates
+                .Where(item => item.SourceType == PromoterPaymentCandidateSourceType.BankLoanAllocation)
+                .Aggregate(Money.Zero, (total, item) => total + item.EligibleAmount);
+            var clientTotal = result.EligibleCandidates
+                .Where(item => item.SourceType == PromoterPaymentCandidateSourceType.ClientReceiptAllocation)
+                .Aggregate(Money.Zero, (total, item) => total + item.EligibleAmount);
+
+            PromoterEligibilitySummaryText =
+                $"المرقي: {result.PromoterName} | الفترة: {result.PeriodStart:dd/MM/yyyy} – {result.PeriodEnd:dd/MM/yyyy}\n" +
+                $"تمويلات بنكية محصلة ومخصصة: {bankTotal.ToDinars():N2} دج | " +
+                $"مقبوضات زبائن مخصصة: {clientTotal.ToDinars():N2} دج\n" +
+                $"إجمالي المرشح قبل المراجعة: {result.TotalEligibleAmount.ToDinars():N2} دج | " +
+                $"عدد العناصر المؤهلة: {result.EligibleCandidates.Count} | " +
+                $"العناصر المستبعدة/المعلقة: {result.BlockedItems.Count}\n" +
+                "هذه قائمة ترشيح فقط؛ لم تُنشأ دفعة ولم تُحجز تخصيصات ولم يصدر أي شيك.";
+
+            StatusMessage = "تم استخراج المبالغ المرشحة للمرقي. راجع العناصر المستبعدة قبل الانتقال إلى مرحلة المراجعة.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر استخراج المبالغ المرشحة للمرقي: {exception.Message}";
+        }
+    }
+
     private async Task PrepareDepositSettlementAsync()
     {
         try
@@ -2356,6 +2479,8 @@ public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Ref
 public sealed record TaxVerificationRow(string DepositReference, string DocumentReference, string DocumentDateText, string TaxOfficeName, string DocumentedDebtAmountText, string Notes);
 public sealed record DepositSettlementRow(Guid Id, Guid DepositId, string DepositReference, string OriginalAmountText, string TaxAmountText, string NetAmountText, string ChequeStatusSummary);
 public sealed record DepositSettlementChequeRow(Guid Id, Guid TreasuryAccountId, long AmountCentimes, string ChequeTypeLabel, string PayeeName, string AmountText, string StatusLabel, string ChequeNumber, string EvidenceReference, string Notes);
+public sealed record PromoterPaymentCandidateRow(Guid Id, string SourceTypeLabel, string ClientName, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string SourceDateText, string AllocationDateText, string SourceReference, string FundingReference, string FundingPartyName, string SourceAmountText, string OriginalAllocatedAmountText, string CorrectedAmountText, string EligibleAmountText);
+public sealed record PromoterPaymentBlockedRow(string SourceTypeLabel, string OfficeFileReference, string SourceReference, string SourceDateText, string AmountText, string Reason);
 public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string IncomingChequeNumber, string Reference)
 {
     public string DisplayText => $"{OccurredOnText} | {AmountText} | {IncomingChequeNumber} | {Reference}";
