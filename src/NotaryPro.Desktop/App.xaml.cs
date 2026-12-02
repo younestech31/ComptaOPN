@@ -71,10 +71,10 @@ public partial class App : System.Windows.Application
                         isNewDatabase = false;
                         var previousDatabaseMessage = restore.PreservedPreviousDatabasePath is null
                             ? "لم تكن هناك قاعدة سابقة في هذا المسار."
-                            : $"تم حفظ القاعدة السابقة في:\\n{restore.PreservedPreviousDatabasePath}";
+                            : $"تم حفظ القاعدة السابقة في:\n{restore.PreservedPreviousDatabasePath}";
 
                         MessageBox.Show(
-                            $"{previousDatabaseMessage}\\n\\nتمت استعادة النسخة والتحقق منها. سيُفتح التطبيق الآن.",
+                            $"{previousDatabaseMessage}\n\nتمت استعادة النسخة والتحقق منها. سيُفتح التطبيق الآن.",
                             "نجاح الاستعادة",
                             MessageBoxButton.OK,
                             MessageBoxImage.Information);
@@ -82,7 +82,7 @@ public partial class App : System.Windows.Application
                     catch (Exception restoreException)
                     {
                         MessageBox.Show(
-                            $"تعذرت استعادة النسخة. لم يعلن التطبيق نجاح العملية.\\n{restoreException.Message}",
+                            $"تعذرت استعادة النسخة. لم يعلن التطبيق نجاح العملية.\n{restoreException.Message}",
                             "فشل الاستعادة",
                             MessageBoxButton.OK,
                             MessageBoxImage.Error);
