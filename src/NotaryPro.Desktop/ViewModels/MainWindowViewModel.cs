@@ -122,6 +122,8 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _settlementChequeNotes = string.Empty;
     private Guid? _selectedSettlementClearingEntryId;
     private IReadOnlyList<LedgerEntry> _availableSettlementClearingEntries = [];
+    private IReadOnlyList<DepositSettlementSnapshot> _loadedDepositSettlements = [];
+    private IReadOnlyList<Party> _loadedSettlementParties = [];
     private string _depositSettlementSummaryText = "اختر وديعة تم التحقق منها لتحضير تسويتها.";
     private Guid? _selectedClientOfficeFileId;
     private Guid? _selectedPromoterPartyId;
@@ -693,7 +695,15 @@ public sealed class MainWindowViewModel : ObservableObject
     public string TaxVerificationNotes { get => _taxVerificationNotes; set => SetProperty(ref _taxVerificationNotes, value); }
 
     public Guid? SelectedSettlementDepositId { get => _selectedSettlementDepositId; set => SetProperty(ref _selectedSettlementDepositId, value); }
-    public Guid? SelectedDepositSettlementId { get => _selectedDepositSettlementId; set => SetProperty(ref _selectedDepositSettlementId, value); }
+    public Guid? SelectedDepositSettlementId
+    {
+        get => _selectedDepositSettlementId;
+        set
+        {
+            if (SetProperty(ref _selectedDepositSettlementId, value))
+                RefreshDepositSettlementChequeRows(_loadedDepositSettlements, _loadedSettlementParties);
+        }
+    }
     public Guid? SelectedSettlementChequeId
     {
         get => _selectedSettlementChequeId;
@@ -1300,6 +1310,8 @@ public sealed class MainWindowViewModel : ObservableObject
         var deposits = await _officeDepositService.ListAsync();
         var taxVerifications = await _taxVerificationService.ListAsync();
         var depositSettlements = await _depositSettlementService.ListAsync();
+        _loadedDepositSettlements = depositSettlements;
+        _loadedSettlementParties = clientParties;
         var settlementOpnEntries = await _opnLedger.ListRecentAsync(500);
         var settlementSdcEntries = await _sdcLedger.ListRecentAsync(500);
 
