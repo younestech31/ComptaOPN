@@ -1413,9 +1413,9 @@ public sealed class MainWindowViewModel : ObservableObject
         OfficeDepositRows.Clear();
         foreach (var deposit in deposits)
         {
-            var accountLabel = deposit.TreasuryAccountId == Guid.Empty
-                ? "غير محدد"
-                : "حساب خزينة";
+            var accountLabel = deposit.AccountCode == TreasuryAccountCode.OPN
+                ? "OPN — حساب المكتب"
+                : "SDC — حساب الزبائن";
             var depositorName = clientParties.FirstOrDefault(party => party.Id == deposit.DepositorPartyId)?.DisplayName ?? "طرف غير موجود";
             var rightsHolderName = clientParties.FirstOrDefault(party => party.Id == deposit.RightsHolderPartyId)?.DisplayName ?? "طرف غير موجود";
             var beneficiaryName = deposit.BeneficiaryPartyId is Guid beneficiaryId
@@ -1426,6 +1426,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 deposit.Id,
                 deposit.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
                 deposit.Reference,
+                accountLabel,
                 deposit.OriginalAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 fileReference,
                 depositorName,
@@ -1965,7 +1966,7 @@ public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string D
 public sealed record SdcAllocationHoldRow(Guid Id, string SourceReference, string AmountText, string ReleasedAmountText, string RemainingAmountText, string Reason, string CreatedOnText, string StatusLabel);
 public sealed record IncomingLoanChequeRow(Guid Id, string ChequeNumber, string BankName, string ChequeDateText, string ApprovedAmountText, string ReleasedAmountText, string ChequeAmountText, string BorrowerName, string OfficeFileReference, string PromoterName, string LoanReference, string ProjectReference, string PropertyUnitReference, string StatusLabel);
 public sealed record IncomingLoanChequeEventRow(int Sequence, string EventTypeLabel, string OccurredAtText, string Reference, string Notes, string SdcLedgerEntryIdText);
-public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Reference, string AmountText, string OfficeFileReference, string DepositorName, string RightsHolderName, string BeneficiaryName, string StatusLabel);
+public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Reference, string AccountLabel, string AmountText, string OfficeFileReference, string DepositorName, string RightsHolderName, string BeneficiaryName, string StatusLabel);
 public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string IncomingChequeNumber, string Reference)
 {
     public string DisplayText => $"{OccurredOnText} | {AmountText} | {IncomingChequeNumber} | {Reference}";
