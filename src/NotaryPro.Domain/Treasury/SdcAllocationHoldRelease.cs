@@ -58,9 +58,14 @@ public sealed class SdcAllocationHoldRelease
     {
         if (id == Guid.Empty || holdId == Guid.Empty)
             throw new ArgumentException("Valid release and hold identifiers are required.");
-        var dummyHold = SdcAllocationHold.Rehydrate(
-            holdId, Guid.NewGuid(), Guid.NewGuid(), amount, reason, releasedAtUtc);
-        var validated = Create(dummyHold, amount, reason, releasedAtUtc);
-        return new SdcAllocationHoldRelease(id, holdId, validated.Amount, validated.Reason, validated.ReleasedAtUtc);
+        if (amount <= Money.Zero || releasedAtUtc == DateTimeOffset.MinValue)
+            throw new ArgumentException("A positive amount and valid release timestamp are required.");
+        var normalizedReason = reason?.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedReason)
+            || normalizedReason.Length > 300
+            || normalizedReason.Any(char.IsControl))
+            throw new ArgumentException("A release reason of at most 300 characters is required.", nameof(reason));
+        return new SdcAllocationHoldRelease(
+            id, holdId, amount, normalizedReason, releasedAtUtc.ToUniversalTime());
     }
 }
