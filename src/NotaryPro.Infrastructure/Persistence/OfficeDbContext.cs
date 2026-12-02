@@ -14,10 +14,12 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<OfficeFileRecord> OfficeFiles => Set<OfficeFileRecord>();
     public DbSet<CashMovementRecord> CashMovements => Set<CashMovementRecord>();
     public DbSet<OfficePartyRecord> OfficeParties => Set<OfficePartyRecord>();
+    public DbSet<PartyRecord> Parties => Set<PartyRecord>();
     public DbSet<TreasuryAccountRecord> TreasuryAccounts => Set<TreasuryAccountRecord>();
     public DbSet<LedgerEntryRecord> LedgerEntries => Set<LedgerEntryRecord>();
     public DbSet<TreasuryStatementRecord> TreasuryStatements => Set<TreasuryStatementRecord>();
     public DbSet<TreasuryStatementLineRecord> TreasuryStatementLines => Set<TreasuryStatementLineRecord>();
+    public DbSet<SdcClientLedgerEntryRecord> SdcClientLedgerEntries => Set<SdcClientLedgerEntryRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -220,6 +222,72 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.HasIndex(line => new { line.StatementId, line.OccurredOn })
                 .HasDatabaseName("IX_treasury_statement_lines_statement_date");
         });
+
+        modelBuilder.Entity<PartyRecord>(entity =>
+        {
+            entity.ToTable("parties", table =>
+                table.HasCheckConstraint("CK_parties_display_name", "length(trim(display_name)) > 0"));
+            entity.HasKey(party => party.Id);
+            entity.Property(party => party.Id).HasColumnName("id");
+            entity.Property(party => party.DisplayName).HasColumnName("display_name")
+                .HasMaxLength(180).IsRequired().UseCollation("NOCASE");
+            entity.Property(party => party.PartyType).HasColumnName("party_type")
+                .HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(party => party.Notes).HasColumnName("notes").HasMaxLength(300);
+            entity.Property(party => party.CreatedAtUtcUnixMs).HasColumnName("created_at_utc_unix_ms").IsRequired();
+            entity.HasIndex(party => party.DisplayName).HasDatabaseName("IX_parties_display_name");
+            entity.HasMany(party => party.ClientLedgerEntries).WithOne(entry => entry.Party)
+                .HasForeignKey(entry => entry.PartyId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<SdcClientLedgerEntryRecord>(entity =>
+        {
+            entity.ToTable("sdc_client_ledger_entries", table =>
+            {
+                table.HasCheckConstraint("CK_sdc_client_ledger_entries_amount", "amount_centimes > 0");
+                table.HasCheckConstraint("CK_sdc_client_ledger_entries_type", "entry_type IN ('Allocation', 'Payment', 'Correction')");
+                table.HasCheckConstraint("CK_sdc_client_ledger_entries_direction", "direction IN ('Receipt', 'Disbursement')");
+                table.HasCheckConstraint(
+                    "CK_sdc_client_ledger_entries_shape",
+                    "(entry_type = 'Allocation' AND direction = 'Receipt' AND reverses_entry_id IS NULL) OR " +
+                    "(entry_type = 'Payment' AND direction = 'Disbursement' AND reverses_entry_id IS NULL) OR " +
+                    "(entry_type = 'Correction' AND reverses_entry_id IS NOT NULL)");
+            });
+            entity.HasKey(entry => entry.Id);
+            entity.Property(entry => entry.Id).HasColumnName("id");
+            entity.Property(entry => entry.PartyId).HasColumnName("party_id").IsRequired();
+            entity.Property(entry => entry.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(entry => entry.SourceLedgerEntryId).HasColumnName("source_ledger_entry_id").IsRequired();
+            entity.Property(entry => entry.EntryType).HasColumnName("entry_type")
+                .HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(entry => entry.Direction).HasColumnName("direction")
+                .HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(entry => entry.AmountCentimes).HasColumnName("amount_centimes").IsRequired();
+            entity.Property(entry => entry.OccurredOn).HasColumnName("occurred_on")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(entry => entry.RecordedAtUtcUnixMs).HasColumnName("recorded_at_utc_unix_ms").IsRequired();
+            entity.Property(entry => entry.Reference).HasColumnName("reference").HasMaxLength(120);
+            entity.Property(entry => entry.Notes).HasColumnName("notes").HasMaxLength(500);
+            entity.Property(entry => entry.ReversesEntryId).HasColumnName("reverses_entry_id");
+
+            entity.HasOne(entry => entry.Party).WithMany(party => party.ClientLedgerEntries)
+                .HasForeignKey(entry => entry.PartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(entry => entry.TreasuryAccount).WithMany(account => account.SdcClientLedgerEntries)
+                .HasForeignKey(entry => entry.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(entry => entry.SourceLedgerEntry).WithMany(source => source.SdcClientLedgerEntries)
+                .HasForeignKey(entry => new { entry.SourceLedgerEntryId, entry.TreasuryAccountId })
+                .HasPrincipalKey(source => new { source.Id, source.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(entry => new { entry.PartyId, entry.OccurredOn, entry.RecordedAtUtcUnixMs })
+                .HasDatabaseName("IX_sdc_client_ledger_entries_party_date");
+            entity.HasIndex(entry => entry.SourceLedgerEntryId)
+                .HasDatabaseName("IX_sdc_client_ledger_entries_source");
+            entity.HasIndex(entry => entry.ReversesEntryId)
+                .HasDatabaseName("IX_sdc_client_ledger_entries_reverses");
+        });
     }
 }
 
@@ -263,6 +331,16 @@ public sealed class OfficePartyRecord
     public long CreatedAtUtcUnixMs { get; set; }
 }
 
+public sealed class PartyRecord
+{
+    public Guid Id { get; set; }
+    public string DisplayName { get; set; } = string.Empty;
+    public PartyType PartyType { get; set; }
+    public string? Notes { get; set; }
+    public long CreatedAtUtcUnixMs { get; set; }
+    public ICollection<SdcClientLedgerEntryRecord> ClientLedgerEntries { get; set; } = new List<SdcClientLedgerEntryRecord>();
+}
+
 public sealed class TreasuryAccountRecord
 {
     public Guid Id { get; set; }
@@ -271,6 +349,7 @@ public sealed class TreasuryAccountRecord
     public bool IsActive { get; set; }
     public ICollection<LedgerEntryRecord> LedgerEntries { get; set; } = new List<LedgerEntryRecord>();
     public ICollection<TreasuryStatementRecord> Statements { get; set; } = new List<TreasuryStatementRecord>();
+    public ICollection<SdcClientLedgerEntryRecord> SdcClientLedgerEntries { get; set; } = new List<SdcClientLedgerEntryRecord>();
 }
 
 public sealed class LedgerEntryRecord
@@ -288,6 +367,7 @@ public sealed class LedgerEntryRecord
     public string? Notes { get; set; }
     public long? PostedAtUtcUnixMs { get; set; }
     public ICollection<TreasuryStatementLineRecord> StatementLines { get; set; } = new List<TreasuryStatementLineRecord>();
+    public ICollection<SdcClientLedgerEntryRecord> SdcClientLedgerEntries { get; set; } = new List<SdcClientLedgerEntryRecord>();
 }
 
 public sealed class TreasuryStatementRecord
@@ -317,4 +397,24 @@ public sealed class TreasuryStatementLineRecord
     public string? Description { get; set; }
     public Guid? MatchedLedgerEntryId { get; set; }
     public LedgerEntryRecord? MatchedLedgerEntry { get; set; }
+}
+
+
+public sealed class SdcClientLedgerEntryRecord
+{
+    public Guid Id { get; set; }
+    public Guid PartyId { get; set; }
+    public PartyRecord? Party { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public Guid SourceLedgerEntryId { get; set; }
+    public LedgerEntryRecord? SourceLedgerEntry { get; set; }
+    public SdcClientLedgerEntryType EntryType { get; set; }
+    public LedgerDirection Direction { get; set; }
+    public long AmountCentimes { get; set; }
+    public DateOnly OccurredOn { get; set; }
+    public long RecordedAtUtcUnixMs { get; set; }
+    public string? Reference { get; set; }
+    public string? Notes { get; set; }
+    public Guid? ReversesEntryId { get; set; }
 }
