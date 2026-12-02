@@ -48,6 +48,33 @@ public sealed class OfficeFile
             createdAtUtc.ToUniversalTime());
     }
 
+    /// <summary>
+    /// Rebuilds a previously persisted file while reusing the domain validation rules.
+    /// This is intended for infrastructure repositories, not user input.
+    /// </summary>
+    public static OfficeFile Rehydrate(
+        Guid id,
+        string reference,
+        string title,
+        DateOnly openedOn,
+        OfficeFileStatus status,
+        DateTimeOffset createdAtUtc)
+    {
+        if (id == Guid.Empty)
+            throw new ArgumentException("A valid file identifier is required.", nameof(id));
+        if (!Enum.IsDefined(status))
+            throw new ArgumentOutOfRangeException(nameof(status));
+
+        var validated = Create(reference, title, openedOn, createdAtUtc);
+        return new OfficeFile(
+            id,
+            validated.Reference,
+            validated.Title,
+            validated.OpenedOn,
+            status,
+            validated.CreatedAtUtc);
+    }
+
     public void Close()
     {
         if (Status != OfficeFileStatus.Open)

@@ -1,22 +1,82 @@
+using System.IO;
+using System.Threading;
 using System.Windows;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Desktop.ViewModels;
 using NotaryPro.Infrastructure.Clock;
-using NotaryPro.Infrastructure.InMemory;
+using NotaryPro.Infrastructure.Persistence;
 
 namespace NotaryPro.Desktop;
 
 public partial class App : System.Windows.Application
 {
+    private Mutex? _instanceMutex;
+    private SqliteOfficeDatabase? _database;
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
+        var ownsMutex = false;
         try
         {
-            var files = new InMemoryOfficeFileRepository();
-            var movements = new InMemoryCashMovementRepository();
-            var parties = new InMemoryOfficePartyRepository();
+            _instanceMutex = new Mutex(true, @"Local\ComptaOPN.SingleInstance", out ownsMutex);
+            if (!ownsMutex)
+            {
+                MessageBox.Show(
+                    "التطبيق يعمل بالفعل في جلسة أخرى. أغلق النافذة المفتوحة أولاً.",
+                    "ComptaOPN",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                Shutdown(0);
+                return;
+            }
+
+            var dataDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ComptaOPN",
+                "Data");
+            var databasePath = Path.Combine(dataDirectory, "office.db");
+            var isNewDatabase = !File.Exists(databasePath);
+
+            var opened = false;
+            var failedAttempts = 0;
+
+            while (!opened)
+            {
+                var passwordWindow = new DatabasePasswordWindow(isNewDatabase);
+                if (passwordWindow.ShowDialog() != true)
+                {
+                    Shutdown(0);
+                    return;
+                }
+
+                var passphrase = passwordWindow.EnteredPassphrase;
+                passwordWindow.ClearPassword();
+
+                _database = new SqliteOfficeDatabase(databasePath, passphrase);
+                try
+                {
+                    await _database.InitializeAsync();
+                    opened = true;
+                }
+                catch (Exception exception) when (!isNewDatabase && failedAttempts < 2)
+                {
+                    failedAttempts++;
+                    _database.Dispose();
+                    _database = null;
+
+                    MessageBox.Show(
+                        $"تعذر فتح قاعدة البيانات. تحقق من عبارة المرور أو سلامة الملف.\nالمحاولة {failedAttempts} من 3.",
+                        "تعذر فتح قاعدة البيانات",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
+            }
+
+            var files = new SqliteOfficeFileRepository(_database!);
+            var movements = new SqliteCashMovementRepository(_database!);
+            var parties = new SqliteOfficePartyRepository(_database!);
             var clock = new SystemClock();
 
             var workspace = new OfficeWorkspaceService(files, movements, clock);
@@ -32,11 +92,33 @@ public partial class App : System.Windows.Application
         catch (Exception exception)
         {
             MessageBox.Show(
-                $"تعذر تشغيل النسخة التجريبية.\n{exception.Message}",
+                $"تعذر تشغيل ComptaOPN.\n{exception.Message}",
                 "ComptaOPN",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             Shutdown(-1);
         }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _database?.Dispose();
+
+        if (_instanceMutex is not null)
+        {
+            try
+            {
+                _instanceMutex.ReleaseMutex();
+            }
+            catch (ApplicationException)
+            {
+                // The mutex may not be owned when startup exited early.
+            }
+
+            _instanceMutex.Dispose();
+            _instanceMutex = null;
+        }
+
+        base.OnExit(e);
     }
 }

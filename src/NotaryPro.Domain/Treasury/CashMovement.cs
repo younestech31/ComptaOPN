@@ -84,6 +84,78 @@ public sealed class CashMovement
             recordedAtUtc.ToUniversalTime());
     }
 
+    /// <summary>
+    /// Rebuilds a stored movement and rejects impossible settlement combinations.
+    /// </summary>
+    public static CashMovement Rehydrate(
+        Guid id,
+        Guid officeFileId,
+        MovementKind kind,
+        PaymentMethod paymentMethod,
+        FundPool fundPool,
+        Money amount,
+        DateOnly occurredOn,
+        string? reference,
+        string? notes,
+        DateTimeOffset recordedAtUtc,
+        MovementSettlementStatus settlementStatus,
+        string? settlementNote,
+        DateTimeOffset? settledAtUtc)
+    {
+        if (id == Guid.Empty)
+            throw new ArgumentException("A valid movement identifier is required.", nameof(id));
+        if (!Enum.IsDefined(settlementStatus))
+            throw new ArgumentOutOfRangeException(nameof(settlementStatus));
+
+        var validated = Create(
+            officeFileId, kind, paymentMethod, fundPool, amount, occurredOn,
+            reference, notes, recordedAtUtc);
+
+        string? normalizedSettlementNote;
+        DateTimeOffset? normalizedSettledAt;
+        switch (settlementStatus)
+        {
+            case MovementSettlementStatus.Pending:
+                if (!string.IsNullOrWhiteSpace(settlementNote) || settledAtUtc is not null)
+                    throw new ArgumentException("A pending movement cannot contain settlement details.");
+                normalizedSettlementNote = null;
+                normalizedSettledAt = null;
+                break;
+
+            case MovementSettlementStatus.Confirmed:
+                normalizedSettlementNote = NormalizeRequired(
+                    settlementNote, nameof(settlementNote), 160);
+                normalizedSettledAt = ValidateSettlementTimestamp(settledAtUtc, nameof(settledAtUtc));
+                break;
+
+            case MovementSettlementStatus.Rejected:
+                normalizedSettlementNote = NormalizeRequired(
+                    settlementNote, nameof(settlementNote), 300);
+                normalizedSettledAt = ValidateSettlementTimestamp(settledAtUtc, nameof(settledAtUtc));
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(settlementStatus));
+        }
+
+        var movement = new CashMovement(
+            id,
+            validated.OfficeFileId,
+            validated.Kind,
+            validated.PaymentMethod,
+            validated.FundPool,
+            validated.Amount,
+            validated.OccurredOn,
+            validated.Reference,
+            validated.Notes,
+            validated.RecordedAtUtc);
+
+        movement.SettlementStatus = settlementStatus;
+        movement.SettlementNote = normalizedSettlementNote;
+        movement.SettledAtUtc = normalizedSettledAt;
+        return movement;
+    }
+
     public void ConfirmSettlement(string evidenceReference, DateTimeOffset confirmedAtUtc)
     {
         EnsurePending();
@@ -108,6 +180,16 @@ public sealed class CashMovement
     {
         if (SettlementStatus != MovementSettlementStatus.Pending)
             throw new InvalidOperationException("Only a pending movement can change settlement status.");
+    }
+
+    private static DateTimeOffset ValidateSettlementTimestamp(
+        DateTimeOffset? value,
+        string parameterName)
+    {
+        if (value is null || value.Value == DateTimeOffset.MinValue)
+            throw new ArgumentException("A valid settlement timestamp is required.", parameterName);
+
+        return value.Value.ToUniversalTime();
     }
 
     private static void EnsureValidTimestamp(DateTimeOffset value, string parameterName)

@@ -42,4 +42,23 @@ public sealed class OfficeParty
 
         return new OfficeParty(Guid.NewGuid(), officeFileId, name, role, createdAtUtc.ToUniversalTime());
     }
+
+    public static OfficeParty Rehydrate(
+        Guid id,
+        Guid officeFileId,
+        string fullName,
+        OfficePartyRole role,
+        DateTimeOffset createdAtUtc)
+    {
+        if (id == Guid.Empty)
+            throw new ArgumentException("A valid party identifier is required.", nameof(id));
+
+        var validated = Create(officeFileId, fullName, role, createdAtUtc);
+        return new OfficeParty(
+            id,
+            validated.OfficeFileId,
+            validated.FullName,
+            validated.Role,
+            validated.CreatedAtUtc);
+    }
 }

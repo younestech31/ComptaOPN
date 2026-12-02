@@ -32,7 +32,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _fileSearchText = string.Empty;
     private Guid? _selectedMovementId;
     private string _settlementNoteText = string.Empty;
-    private string _statusMessage = "جارٍ تحميل بيانات العرض التجريبية...";
+    private string _statusMessage = "جارٍ الاتصال بقاعدة البيانات المحلية...";
     private int _totalFiles;
     private int _openFiles;
     private int _totalMovements;
@@ -246,39 +246,8 @@ public sealed class MainWindowViewModel : ObservableObject
 
     public async Task InitializeAsync()
     {
-        await SeedDemoDataAsync();
         await RefreshAsync();
-        StatusMessage = "تم تحميل بيانات اصطناعية. كل ما تضيفه مؤقت ويُحذف عند إغلاق التطبيق.";
-    }
-
-    private async Task SeedDemoDataAsync()
-    {
-        var existing = await _workspace.GetFilesAsync();
-        if (existing.Count > 0)
-        {
-            return;
-        }
-
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        var first = await _workspace.CreateFileAsync(
-            new CreateOfficeFileRequest("DEMO-2026-001", "ملف سكني تجريبي", today));
-        var second = await _workspace.CreateFileAsync(
-            new CreateOfficeFileRequest("DEMO-2026-002", "ملف متابعة تجريبي", today.AddDays(-2)));
-
-        await _workspace.RegisterMovementAsync(
-            new RegisterCashMovementRequest(
-                first.Id, MovementKind.Receipt, PaymentMethod.BankTransfer, FundPool.ThirdParty,
-                25000m, today, "DEMO-RECEIPT-001", "حركة اصطناعية لاختبار العرض"));
-
-        await _workspace.RegisterMovementAsync(
-            new RegisterCashMovementRequest(
-                second.Id, MovementKind.Expense, PaymentMethod.Cash, FundPool.Office,
-                1250.50m, today, "DEMO-EXPENSE-001", "مصروف تجريبي غير معتمد"));
-
-        await _partyService.AddPartyAsync(
-            new AddOfficePartyRequest(first.Id, "مشتري تجريبي", OfficePartyRole.Buyer));
-        await _partyService.AddPartyAsync(
-            new AddOfficePartyRequest(first.Id, "بائع تجريبي", OfficePartyRole.Seller));
+        StatusMessage = "تم فتح قاعدة البيانات المحلية المشفّرة. تُحفظ التغييرات على هذا الجهاز.";
     }
 
     private async Task CreateFileAsync()
@@ -301,7 +270,7 @@ public sealed class MainWindowViewModel : ObservableObject
             NewFileTitle = string.Empty;
             await RefreshAsync();
             SelectedMovementFileId = file.Id;
-            StatusMessage = $"تمت إضافة الملف {file.Reference} في الذاكرة المؤقتة.";
+            StatusMessage = $"تمت إضافة الملف {file.Reference} وحفظه محلياً.";
         }
         catch (Exception exception)
         {
@@ -407,7 +376,7 @@ public sealed class MainWindowViewModel : ObservableObject
             MovementReference = string.Empty;
             MovementNotes = string.Empty;
             await RefreshAsync();
-            StatusMessage = $"تم تسجيل الحركة {movement.Id.ToString("N")[..8]} كإدخال تجريبي غير مؤكد.";
+            StatusMessage = $"تم تسجيل الحركة {movement.Id.ToString("N")[..8]} كإدخال غير مؤكد.";
         }
         catch (Exception exception)
         {
@@ -553,8 +522,6 @@ public sealed class MainWindowViewModel : ObservableObject
             SelectedMovementFileId = Files.FirstOrDefault()?.Id;
         }
 
-        // File status changes are reflected in the command states even when
-        // the selected file identifier itself did not change.
         (CloseSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
         (ArchiveSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
         _filesView.Refresh();

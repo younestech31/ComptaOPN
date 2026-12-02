@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Microsoft.Data.Sqlite;
 
 namespace NotaryPro.Infrastructure.Persistence;
@@ -47,6 +48,8 @@ public static class SqlCipherRuntimeGuard
         var fullPath = Path.GetFullPath(databasePath);
         if (!File.Exists(fullPath))
             throw new FileNotFoundException("The encrypted database does not exist.", fullPath);
+
+        RejectPlaintextOrIncompleteDatabase(fullPath);
 
         var connection = new SqliteConnection(
             CreateConnectionString(fullPath, passphrase, SqliteOpenMode.ReadWrite));
@@ -153,6 +156,23 @@ public static class SqlCipherRuntimeGuard
         var journalMode = Convert.ToString(journalCommand.ExecuteScalar(), CultureInfo.InvariantCulture);
         if (!string.Equals(journalMode, "wal", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("SQLite did not enter WAL mode.");
+    }
+
+    private static void RejectPlaintextOrIncompleteDatabase(string path)
+    {
+        var expected = Encoding.ASCII.GetBytes("SQLite format 3\0");
+        using var stream = File.OpenRead(path);
+        if (stream.Length < expected.Length)
+            throw new InvalidDataException("The existing database file is incomplete; it will not be replaced.");
+
+        var actual = new byte[expected.Length];
+        var read = stream.Read(actual, 0, actual.Length);
+        if (read != actual.Length)
+            throw new InvalidDataException("The existing database header could not be read.");
+
+        if (actual.AsSpan().SequenceEqual(expected))
+            throw new InvalidDataException(
+                "The existing database has a plaintext SQLite header. Refusing to open it as an encrypted database.");
     }
 
     private static string ExecuteScalarString(SqliteConnection connection, string sql)
