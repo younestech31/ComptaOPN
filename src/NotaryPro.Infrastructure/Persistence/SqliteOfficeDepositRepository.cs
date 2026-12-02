@@ -80,6 +80,7 @@ public sealed class SqliteOfficeDepositRepository(
         _database.WithContextAsync(async (context, token) =>
         {
             var record = await context.OfficeDeposits.AsNoTracking()
+                .Include(item => item.TreasuryAccount)
                 .SingleOrDefaultAsync(item => item.Id == depositId, token);
             return record is null ? null : FromRecord(record);
         }, cancellationToken);
@@ -88,6 +89,7 @@ public sealed class SqliteOfficeDepositRepository(
         _database.WithContextAsync<IReadOnlyList<OfficeDeposit>>(async (context, token) =>
         {
             var records = await context.OfficeDeposits.AsNoTracking()
+                .Include(item => item.TreasuryAccount)
                 .OrderByDescending(item => item.OccurredOn)
                 .ThenByDescending(item => item.CreatedAtUtcUnixMs)
                 .ToListAsync(token);
@@ -139,6 +141,7 @@ public sealed class SqliteOfficeDepositRepository(
         OfficeDeposit.Rehydrate(
             record.Id,
             record.TreasuryAccountId,
+            record.TreasuryAccount?.Code ?? throw new InvalidDataException("Deposit treasury account is missing."),
             record.OfficeFileId,
             record.DepositorPartyId,
             record.RightsHolderPartyId,
