@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 10;
+    internal const int CurrentSchemaVersion = 11;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -720,6 +720,91 @@ internal static class SqliteSchemaMigrator
                 """
                 CREATE INDEX IF NOT EXISTS IX_tax_verifications_tax_office
                     ON tax_verifications(tax_office_party_id);
+                """
+            ]),
+        new(
+            11,
+            "20261202_0010_deposit_settlement_cheques",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS deposit_settlements (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    deposit_id TEXT NOT NULL,
+                    tax_verification_id TEXT NOT NULL,
+                    original_amount_centimes INTEGER NOT NULL CHECK (original_amount_centimes > 0),
+                    tax_amount_centimes INTEGER NOT NULL CHECK (tax_amount_centimes >= 0),
+                    net_amount_centimes INTEGER NOT NULL CHECK (net_amount_centimes >= 0),
+                    created_at_utc_unix_ms INTEGER NOT NULL CHECK (created_at_utc_unix_ms > 0),
+                    CONSTRAINT CK_deposit_settlements_amounts CHECK (
+                        original_amount_centimes = tax_amount_centimes + net_amount_centimes
+                    ),
+                    FOREIGN KEY (deposit_id) REFERENCES office_deposits(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (tax_verification_id) REFERENCES tax_verifications(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_deposit_settlements_deposit
+                    ON deposit_settlements(deposit_id);
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_deposit_settlements_tax_verification
+                    ON deposit_settlements(tax_verification_id);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS deposit_settlement_cheques (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    settlement_id TEXT NOT NULL,
+                    treasury_account_id TEXT NOT NULL,
+                    payee_party_id TEXT NOT NULL,
+                    cheque_type TEXT NOT NULL CHECK (cheque_type IN ('Tax', 'Net')),
+                    amount_centimes INTEGER NOT NULL CHECK (amount_centimes > 0),
+                    created_at_utc_unix_ms INTEGER NOT NULL CHECK (created_at_utc_unix_ms > 0),
+                    FOREIGN KEY (settlement_id) REFERENCES deposit_settlements(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (payee_party_id) REFERENCES parties(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS AK_deposit_settlement_cheques_id_account
+                    ON deposit_settlement_cheques(id, treasury_account_id);
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_deposit_settlement_cheques_settlement_type
+                    ON deposit_settlement_cheques(settlement_id, cheque_type);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS deposit_settlement_cheque_events (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    cheque_id TEXT NOT NULL,
+                    treasury_account_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK (sequence > 0),
+                    event_type TEXT NOT NULL CHECK (event_type IN ('Issued', 'Delivered', 'Cleared', 'Returned', 'Rejected', 'Cancelled')),
+                    occurred_at_utc_unix_ms INTEGER NOT NULL CHECK (occurred_at_utc_unix_ms > 0),
+                    recorded_at_utc_unix_ms INTEGER NOT NULL CHECK (recorded_at_utc_unix_ms > 0),
+                    cheque_number TEXT NULL,
+                    cheque_date TEXT NULL,
+                    evidence_reference TEXT NULL,
+                    notes TEXT NULL,
+                    treasury_ledger_entry_id TEXT NULL,
+                    CONSTRAINT CK_deposit_settlement_cheque_events_clear_shape CHECK (
+                        (event_type = 'Cleared' AND treasury_ledger_entry_id IS NOT NULL AND length(trim(evidence_reference)) > 0)
+                        OR
+                        (event_type <> 'Cleared' AND treasury_ledger_entry_id IS NULL)
+                    ),
+                    FOREIGN KEY (cheque_id, treasury_account_id)
+                        REFERENCES deposit_settlement_cheques(id, treasury_account_id) ON DELETE RESTRICT,
+                    FOREIGN KEY (treasury_ledger_entry_id, treasury_account_id)
+                        REFERENCES ledger_entries(id, treasury_account_id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_deposit_settlement_cheque_events_sequence
+                    ON deposit_settlement_cheque_events(cheque_id, sequence);
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_deposit_settlement_cheque_events_ledger_entry
+                    ON deposit_settlement_cheque_events(treasury_ledger_entry_id)
+                    WHERE treasury_ledger_entry_id IS NOT NULL;
                 """
             ])
     ];
