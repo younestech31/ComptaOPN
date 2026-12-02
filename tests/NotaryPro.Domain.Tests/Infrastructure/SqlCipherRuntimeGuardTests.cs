@@ -101,7 +101,7 @@ public sealed class SqlCipherRuntimeGuardTests
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
-            var plaintextHeader = Encoding.ASCII.GetBytes("SQLite format 3\\0");
+            var plaintextHeader = Encoding.ASCII.GetBytes("SQLite format 3\0");
             File.WriteAllBytes(databasePath, plaintextHeader.Concat(new byte[64]).ToArray());
 
             var before = SHA256.HashData(File.ReadAllBytes(databasePath));
