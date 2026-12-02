@@ -21,7 +21,7 @@ public sealed class SqliteSchemaMigrationTests
             await database.InitializeAsync(CancellationToken);
 
             using var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
-            Assert.Equal(3, ReadUserVersion(connection));
+            Assert.Equal(4, ReadUserVersion(connection));
             Assert.Equal(1L, ExecuteScalarLong(
                 connection,
                 "SELECT COUNT(*) FROM schema_migrations WHERE version = 2 AND migration_id = '20261202_0001_schema_migration_history';"));
@@ -139,7 +139,7 @@ public sealed class SqliteSchemaMigrationTests
             }
 
             using var verification = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(restoredPath, Key);
-            Assert.Equal(3, ReadUserVersion(verification));
+            Assert.Equal(4, ReadUserVersion(verification));
         }
         finally
         {
@@ -174,6 +174,8 @@ public sealed class SqliteSchemaMigrationTests
 
         using var version = connection.CreateCommand();
         version.CommandText = """
+            DROP TABLE treasury_statement_lines;
+            DROP TABLE treasury_statements;
             DROP TABLE ledger_entries;
             DROP TABLE treasury_accounts;
             PRAGMA user_version = 1;
