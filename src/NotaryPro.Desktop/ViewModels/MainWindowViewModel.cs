@@ -1046,6 +1046,8 @@ public sealed class MainWindowViewModel : ObservableObject
         var opnBalance = await _opnLedger.GetPostedBalanceAsync();
         var sdcEntries = await _sdcLedger.ListRecentAsync(30);
         var sdcBalance = await _sdcLedger.GetPostedBalanceAsync();
+        var clientParties = await _clientSubledger.ListClientsAsync();
+        var postedClientSources = await _clientSubledger.ListPostedSdcLedgerEntriesAsync();
 
         Files.Clear();
         foreach (var file in files)
@@ -1124,6 +1126,32 @@ public sealed class MainWindowViewModel : ObservableObject
         SdcBalanceText = sdcBalance.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR"));
         (PostSelectedSdcEntryCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
 
+        SdcClients.Clear();
+        foreach (var client in clientParties)
+        {
+            SdcClients.Add(new SdcClientRow(
+                client.Id,
+                client.DisplayName,
+                client.PartyType == PartyType.Individual ? "شخص طبيعي" : "شخص معنوي"));
+        }
+        if (SelectedClientId is null || SdcClients.All(client => client.Id != SelectedClientId))
+            SelectedClientId = SdcClients.FirstOrDefault()?.Id;
+
+        SdcClientSourceEntries.Clear();
+        foreach (var source in postedClientSources)
+        {
+            SdcClientSourceEntries.Add(new SdcClientSourceRow(
+                source.Id,
+                source.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                source.Direction == LedgerDirection.Receipt ? "قبض" : "دفع",
+                source.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                source.Reference ?? "—",
+                "مرحّل"));
+        }
+        if (SelectedClientSourceLedgerEntryId is null
+            || SdcClientSourceEntries.All(entry => entry.Id != SelectedClientSourceLedgerEntryId))
+            SelectedClientSourceLedgerEntryId = SdcClientSourceEntries.FirstOrDefault()?.Id;
+
         Parties.Clear();
         foreach (var party in parties)
         {
@@ -1146,6 +1174,7 @@ public sealed class MainWindowViewModel : ObservableObject
         (ArchiveSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
         _filesView.Refresh();
         await RefreshTreasuryReconciliationAsync();
+        await RefreshClientSubledgerAsync();
     }
 
     private async Task CreateTreasuryStatementAsync()
