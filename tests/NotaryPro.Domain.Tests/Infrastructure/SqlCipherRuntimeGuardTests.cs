@@ -93,6 +93,38 @@ public sealed class SqlCipherRuntimeGuardTests
         }
     }
 
+    [Fact]
+    public void OpenExisting_RejectsPlaintextDatabaseAndDoesNotModifyIt()
+    {
+        _ = SqlCipherRuntimeGuard.VerifyProvider();
+        var databasePath = NewDatabasePath();
+        try
+        {
+            using (var plainConnection = new SqliteConnection(
+                new SqliteConnectionStringBuilder
+                {
+                    DataSource = databasePath,
+                    Mode = SqliteOpenMode.ReadWriteCreate,
+                    Pooling = false
+                }.ToString()))
+            {
+                plainConnection.Open();
+                Execute(plainConnection, "CREATE TABLE plaintext_sample (id INTEGER PRIMARY KEY);");
+            }
+
+            var before = SHA256.HashData(File.ReadAllBytes(databasePath));
+            Assert.Throws<InvalidDataException>(() =>
+                SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(databasePath, "Test-Only-Strong-Key-2026"));
+            var after = SHA256.HashData(File.ReadAllBytes(databasePath));
+
+            Assert.True(before.SequenceEqual(after));
+        }
+        finally
+        {
+            DeleteDatabaseFiles(databasePath);
+        }
+    }
+
     private static string NewDatabasePath() =>
         Path.Combine(Path.GetTempPath(), "ComptaOPN-SqlCipher-Tests", Guid.NewGuid().ToString("N"), "office.db");
 
