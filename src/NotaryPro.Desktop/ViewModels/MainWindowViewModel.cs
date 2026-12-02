@@ -61,6 +61,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly IIncomingLoanChequeService _incomingLoanChequeService;
     private readonly IOfficeDepositService _officeDepositService;
     private readonly ITaxVerificationService _taxVerificationService;
+    private readonly IDepositSettlementService _depositSettlementService;
     private string _newClientName = string.Empty;
     private PartyType _selectedClientType = PartyType.Individual;
     private Guid? _selectedClientId;
@@ -110,6 +111,17 @@ public sealed class MainWindowViewModel : ObservableObject
     private DateTime? _taxDocumentDate = DateTime.Today;
     private string _documentedTaxDebtAmountText = string.Empty;
     private string _taxVerificationNotes = string.Empty;
+    private Guid? _selectedSettlementDepositId;
+    private Guid? _selectedDepositSettlementId;
+    private Guid? _selectedSettlementChequeId;
+    private DepositSettlementChequeEventType _selectedSettlementChequeEventType = DepositSettlementChequeEventType.Issued;
+    private DateTime? _settlementChequeDate = DateTime.Today;
+    private DateTime? _settlementChequeEventDate = DateTime.Today;
+    private string _settlementChequeNumber = string.Empty;
+    private string _settlementChequeEvidenceReference = string.Empty;
+    private string _settlementChequeNotes = string.Empty;
+    private Guid? _selectedSettlementClearingEntryId;
+    private string _depositSettlementSummaryText = "اختر وديعة تم التحقق منها لتحضير تسويتها.";
     private Guid? _selectedClientOfficeFileId;
     private Guid? _selectedPromoterPartyId;
     private Guid? _selectedRightsHolderPartyId;
@@ -144,7 +156,8 @@ public sealed class MainWindowViewModel : ObservableObject
         IPartyFileRoleService partyFileRoleService,
         IIncomingLoanChequeService incomingLoanChequeService,
         IOfficeDepositService officeDepositService,
-        ITaxVerificationService taxVerificationService)
+        ITaxVerificationService taxVerificationService,
+        IDepositSettlementService depositSettlementService)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
@@ -156,6 +169,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _incomingLoanChequeService = incomingLoanChequeService ?? throw new ArgumentNullException(nameof(incomingLoanChequeService));
         _officeDepositService = officeDepositService ?? throw new ArgumentNullException(nameof(officeDepositService));
         _taxVerificationService = taxVerificationService ?? throw new ArgumentNullException(nameof(taxVerificationService));
+        _depositSettlementService = depositSettlementService ?? throw new ArgumentNullException(nameof(depositSettlementService));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -192,6 +206,9 @@ public sealed class MainWindowViewModel : ObservableObject
         RefreshOfficeDepositsCommand = new AsyncRelayCommand(RefreshAsync);
         RegisterTaxVerificationCommand = new AsyncRelayCommand(RegisterTaxVerificationAsync);
         RefreshTaxVerificationsCommand = new AsyncRelayCommand(RefreshAsync);
+        PrepareDepositSettlementCommand = new AsyncRelayCommand(PrepareDepositSettlementAsync);
+        RefreshDepositSettlementsCommand = new AsyncRelayCommand(RefreshAsync);
+        RecordSettlementChequeEventCommand = new AsyncRelayCommand(RecordSettlementChequeEventAsync);
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
@@ -257,6 +274,16 @@ public sealed class MainWindowViewModel : ObservableObject
             new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.TaxCollector, "قباضة الضرائب"),
             new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Other, "آخر")
         ];
+
+        DepositSettlementChequeEventOptions =
+        [
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Issued, "إصدار الشيك"),
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Delivered, "تسليم الشيك"),
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Cleared, "صرف/خصم الشيك"),
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Returned, "إرجاع الشيك"),
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Rejected, "رفض الشيك"),
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Cancelled, "إلغاء الشيك")
+        ];
     }
 
     public ObservableCollection<OfficeFileRow> Files { get; } = [];
@@ -277,6 +304,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<IncomingChequeSdcReceiptRow> IncomingChequeSdcReceipts { get; } = [];
     public ObservableCollection<OfficeDepositRow> OfficeDepositRows { get; } = [];
     public ObservableCollection<TaxVerificationRow> TaxVerificationRows { get; } = [];
+    public ObservableCollection<DepositSettlementRow> DepositSettlementRows { get; } = [];
+    public ObservableCollection<DepositSettlementChequeRow> DepositSettlementChequeRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -287,6 +316,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public IReadOnlyList<ChoiceItem<PartyType>> ClientTypeOptions { get; }
     public IReadOnlyList<ChoiceItem<PartyFileRoleType>> PartyFileRoleOptions { get; }
     public IReadOnlyList<ChoiceItem<TreasuryAccountCode>> DepositAccountOptions { get; }
+    public IReadOnlyList<ChoiceItem<DepositSettlementChequeEventType>> DepositSettlementChequeEventOptions { get; }
+    public IReadOnlyList<ChoiceItem<Guid>> SettlementClearingEntryOptions { get; private set; } = [];
+    public IReadOnlyList<OfficeDepositRow> SettlementDepositOptions { get; private set; } = [];
 
     public ICommand CreateFileCommand { get; }
     public ICommand RegisterMovementCommand { get; }
@@ -325,6 +357,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand RefreshOfficeDepositsCommand { get; }
     public ICommand RegisterTaxVerificationCommand { get; }
     public ICommand RefreshTaxVerificationsCommand { get; }
+    public ICommand PrepareDepositSettlementCommand { get; }
+    public ICommand RefreshDepositSettlementsCommand { get; }
+    public ICommand RecordSettlementChequeEventCommand { get; }
 
     public string NewFileReference
     {
@@ -655,6 +690,18 @@ public sealed class MainWindowViewModel : ObservableObject
     public DateTime? TaxDocumentDate { get => _taxDocumentDate; set => SetProperty(ref _taxDocumentDate, value); }
     public string DocumentedTaxDebtAmountText { get => _documentedTaxDebtAmountText; set => SetProperty(ref _documentedTaxDebtAmountText, value); }
     public string TaxVerificationNotes { get => _taxVerificationNotes; set => SetProperty(ref _taxVerificationNotes, value); }
+
+    public Guid? SelectedSettlementDepositId { get => _selectedSettlementDepositId; set => SetProperty(ref _selectedSettlementDepositId, value); }
+    public Guid? SelectedDepositSettlementId { get => _selectedDepositSettlementId; set => SetProperty(ref _selectedDepositSettlementId, value); }
+    public Guid? SelectedSettlementChequeId { get => _selectedSettlementChequeId; set => SetProperty(ref _selectedSettlementChequeId, value); }
+    public DepositSettlementChequeEventType SelectedSettlementChequeEventType { get => _selectedSettlementChequeEventType; set => SetProperty(ref _selectedSettlementChequeEventType, value); }
+    public DateTime? SettlementChequeDate { get => _settlementChequeDate; set => SetProperty(ref _settlementChequeDate, value); }
+    public DateTime? SettlementChequeEventDate { get => _settlementChequeEventDate; set => SetProperty(ref _settlementChequeEventDate, value); }
+    public string SettlementChequeNumber { get => _settlementChequeNumber; set => SetProperty(ref _settlementChequeNumber, value); }
+    public string SettlementChequeEvidenceReference { get => _settlementChequeEvidenceReference; set => SetProperty(ref _settlementChequeEvidenceReference, value); }
+    public string SettlementChequeNotes { get => _settlementChequeNotes; set => SetProperty(ref _settlementChequeNotes, value); }
+    public Guid? SelectedSettlementClearingEntryId { get => _selectedSettlementClearingEntryId; set => SetProperty(ref _selectedSettlementClearingEntryId, value); }
+    public string DepositSettlementSummaryText { get => _depositSettlementSummaryText; private set => SetProperty(ref _depositSettlementSummaryText, value); }
 
     public Guid? SelectedIncomingChequeId { get => _selectedIncomingChequeId; set => SetProperty(ref _selectedIncomingChequeId, value); }
     public Guid? SelectedChequeBankPartyId { get => _selectedChequeBankPartyId; set => SetProperty(ref _selectedChequeBankPartyId, value); }
@@ -1243,6 +1290,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var incomingCheques = await _incomingLoanChequeService.ListAsync();
         var deposits = await _officeDepositService.ListAsync();
         var taxVerifications = await _taxVerificationService.ListAsync();
+        var depositSettlements = await _depositSettlementService.ListAsync();
 
         Files.Clear();
         foreach (var file in files)
