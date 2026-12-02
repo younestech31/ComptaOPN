@@ -1,6 +1,7 @@
 using NotaryPro.Application.Abstractions;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Domain.Parties;
+using NotaryPro.Domain.Files;
 using NotaryPro.Domain.Treasury;
 using NotaryPro.Domain.ValueObjects;
 using NotaryPro.Infrastructure.Persistence;
@@ -25,9 +26,19 @@ public sealed class SdcClientSubledgerTests
             var opn = new OpnLedgerService(new SqliteOpnLedgerRepository(database), clock);
             var repository = new SqliteSdcClientSubledgerRepository(database);
             var service = new SdcClientSubledgerService(repository, clock);
+            var roleRepository = new SqlitePartyFileRoleRepository(database);
 
             var clientA = await service.CreateClientAsync("Synthetic Client A", PartyType.Individual, null, CancellationToken);
             var clientB = await service.CreateClientAsync("Synthetic Client B", PartyType.Organization, "Synthetic notes", CancellationToken);
+            var promoter = Party.Create("Synthetic Promoter", PartyType.Organization, null, clock.UtcNow);
+            var rightsHolder = Party.Create("Synthetic Rights Holder", PartyType.Individual, null, clock.UtcNow);
+            await repository.AddPartyAsync(promoter, CancellationToken);
+            await repository.AddPartyAsync(rightsHolder, CancellationToken);
+            var officeFiles = new SqliteOfficeFileRepository(database);
+            var officeFile = OfficeFile.Create(
+                "SYN-CLIENT-FILE-001", "Synthetic client file",
+                new DateOnly(2026, 12, 2), clock.UtcNow);
+            await officeFiles.AddAsync(officeFile, CancellationToken);
 
             var receipt = await RegisterAndPostAsync(sdc, LedgerDirection.Receipt, 1000m, "SYN-SDC-RECEIPT-001");
             var payment = await RegisterAndPostAsync(sdc, LedgerDirection.Disbursement, 300m, "SYN-SDC-PAYMENT-001");
@@ -35,7 +46,9 @@ public sealed class SdcClientSubledgerTests
 
             var allocationA = await service.AllocateReceiptAsync(
                 clientA.Id, receipt.Id, Money.FromDinars(600m),
-                new DateOnly(2026, 12, 2), "SYN-ALLOC-A", "First allocation", CancellationToken);
+                new DateOnly(2026, 12, 2), "SYN-ALLOC-A", "First allocation",
+                CancellationToken, officeFile.Id, promoter.Id, rightsHolder.Id,
+                "SYN-PROJECT-01", "SYN-UNIT-01");
             var allocationB = await service.AllocateReceiptAsync(
                 clientB.Id, receipt.Id, Money.FromDinars(300m),
                 new DateOnly(2026, 12, 3), "SYN-ALLOC-B", "Second allocation", CancellationToken);
@@ -54,6 +67,21 @@ public sealed class SdcClientSubledgerTests
             Assert.Equal(
                 new[] { Money.FromDinars(600m), Money.FromDinars(400m), Money.FromDinars(300m) },
                 ledgerA.Select(line => line.RunningBalance).ToArray());
+            Assert.Equal(officeFile.Id, ledgerA[0].Entry.OfficeFileId);
+            Assert.Equal(promoter.Id, ledgerA[0].Entry.PromoterPartyId);
+            Assert.Equal(rightsHolder.Id, ledgerA[0].Entry.RightsHolderPartyId);
+            Assert.Equal("SYN-PROJECT-01", ledgerA[0].Entry.ProjectReference);
+            Assert.Equal("SYN-UNIT-01", ledgerA[0].Entry.PropertyUnitReference);
+            Assert.Equal(officeFile.Id, ledgerA[2].Entry.OfficeFileId);
+            Assert.Equal(promoter.Id, ledgerA[2].Entry.PromoterPartyId);
+            Assert.Equal(rightsHolder.Id, ledgerA[2].Entry.RightsHolderPartyId);
+            Assert.Equal("SYN-PROJECT-01", ledgerA[2].Entry.ProjectReference);
+            Assert.Equal("SYN-UNIT-01", ledgerA[2].Entry.PropertyUnitReference);
+
+            var fileRoles = await roleRepository.ListByFileAsync(officeFile.Id, CancellationToken);
+            Assert.Contains(fileRoles, role => role.PartyId == clientA.Id && role.Role == PartyFileRoleType.Client);
+            Assert.Contains(fileRoles, role => role.PartyId == promoter.Id && role.Role == PartyFileRoleType.Promoter);
+            Assert.Contains(fileRoles, role => role.PartyId == rightsHolder.Id && role.Role == PartyFileRoleType.RightsHolder);
 
             var totals = await service.GetDistributionTotalsAsync(CancellationToken);
             Assert.Equal(Money.FromDinars(1000m), totals.PostedReceipts);
@@ -65,9 +93,11 @@ public sealed class SdcClientSubledgerTests
             Assert.Equal(Money.FromDinars(600m), totals.TotalClientBalances);
 
             var clients = await service.ListClientsAsync(CancellationToken);
-            Assert.Equal(2, clients.Count);
+            Assert.Equal(4, clients.Count);
             Assert.Contains(clients, party => party.Id == clientA.Id);
             Assert.Contains(clients, party => party.Id == clientB.Id);
+            Assert.Contains(clients, party => party.Id == promoter.Id);
+            Assert.Contains(clients, party => party.Id == rightsHolder.Id);
         }
         finally
         {
@@ -135,6 +165,7 @@ public sealed class SdcClientSubledgerTests
             var pending = await sdc.RegisterPendingAsync(
                 LedgerDirection.Receipt, Money.FromDinars(25m),
                 new DateOnly(2026, 12, 2), "SYN-PENDING", null, CancellationToken);
+            var postedSdcReceipt = await RegisterAndPostAsync(sdc, LedgerDirection.Receipt, 25m, "SYN-SDC-POSTED");
             var opnReceipt = await RegisterAndPostAsync(opn, LedgerDirection.Receipt, 25m, "SYN-OPN-RECEIPT");
 
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -145,6 +176,13 @@ public sealed class SdcClientSubledgerTests
                 service.AllocateReceiptAsync(
                     client.Id, opnReceipt.Id, Money.FromDinars(10m),
                     new DateOnly(2026, 12, 2), null, null, CancellationToken));
+            await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+                service.AllocateReceiptAsync(
+                    client.Id, postedSdcReceipt.Id, Money.FromDinars(10m),
+                    new DateOnly(2026, 12, 2), null, null,
+                    CancellationToken, Guid.NewGuid()));
+            var totals = await service.GetDistributionTotalsAsync(CancellationToken);
+            Assert.Equal(Money.Zero, totals.DistributedReceipts);
         }
         finally
         {

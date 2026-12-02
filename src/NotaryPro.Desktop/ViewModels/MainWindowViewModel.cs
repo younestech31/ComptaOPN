@@ -57,6 +57,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _sdcBalanceText = "0.00";
     private readonly ITreasuryReconciliationService _reconciliation;
     private readonly ISdcClientSubledgerService _clientSubledger;
+    private readonly IPartyFileRoleService _partyFileRoleService;
     private string _newClientName = string.Empty;
     private PartyType _selectedClientType = PartyType.Individual;
     private Guid? _selectedClientId;
@@ -70,6 +71,14 @@ public sealed class MainWindowViewModel : ObservableObject
     private DateTime? _clientCorrectionDate = DateTime.Today;
     private string _clientCorrectionReason = string.Empty;
     private string _clientLedgerSummaryText = "اختر زبوناً لعرض دفتره الفرعي.";
+    private Guid? _selectedClientOfficeFileId;
+    private Guid? _selectedPromoterPartyId;
+    private Guid? _selectedRightsHolderPartyId;
+    private string _clientProjectReference = string.Empty;
+    private string _clientPropertyUnitReference = string.Empty;
+    private Guid? _selectedRolePartyId;
+    private Guid? _selectedRoleOfficeFileId;
+    private PartyFileRoleType _selectedPartyFileRole = PartyFileRoleType.Client;
     private TreasuryAccountCode _selectedReconciliationAccount = TreasuryAccountCode.OPN;
     private string _statementReference = string.Empty;
     private DateTime? _statementPeriodStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
@@ -92,7 +101,8 @@ public sealed class MainWindowViewModel : ObservableObject
         IOpnLedgerService opnLedger,
         ISdcLedgerService sdcLedger,
         ITreasuryReconciliationService reconciliation,
-        ISdcClientSubledgerService clientSubledger)
+        ISdcClientSubledgerService clientSubledger,
+        IPartyFileRoleService partyFileRoleService)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
@@ -100,6 +110,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _sdcLedger = sdcLedger ?? throw new ArgumentNullException(nameof(sdcLedger));
         _reconciliation = reconciliation ?? throw new ArgumentNullException(nameof(reconciliation));
         _clientSubledger = clientSubledger ?? throw new ArgumentNullException(nameof(clientSubledger));
+        _partyFileRoleService = partyFileRoleService ?? throw new ArgumentNullException(nameof(partyFileRoleService));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -122,6 +133,8 @@ public sealed class MainWindowViewModel : ObservableObject
         AllocateClientReceiptCommand = new AsyncRelayCommand(AllocateClientReceiptAsync);
         RecordClientPaymentCommand = new AsyncRelayCommand(RecordClientPaymentAsync);
         CorrectClientLedgerEntryCommand = new AsyncRelayCommand(CorrectClientLedgerEntryAsync, CanCorrectClientLedgerEntry);
+        AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
+        RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
         _filesView.Filter = FilterFile;
 
@@ -167,6 +180,18 @@ public sealed class MainWindowViewModel : ObservableObject
             new ChoiceItem<PartyType>(PartyType.Individual, "شخص طبيعي"),
             new ChoiceItem<PartyType>(PartyType.Organization, "شخص معنوي")
         ];
+
+        PartyFileRoleOptions =
+        [
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Client, "زبون"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Depositor, "مودع"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.RightsHolder, "صاحب حق"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Beneficiary, "مستفيد"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Promoter, "مرقٍ عقاري"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Bank, "بنك"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.TaxCollector, "قباضة الضرائب"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Other, "آخر")
+        ];
     }
 
     public ObservableCollection<OfficeFileRow> Files { get; } = [];
@@ -180,6 +205,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<SdcClientRow> SdcClients { get; } = [];
     public ObservableCollection<SdcClientSourceRow> SdcClientSourceEntries { get; } = [];
     public ObservableCollection<SdcClientLedgerRow> SdcClientLedgerRows { get; } = [];
+    public ObservableCollection<PartyFileRoleRow> PartyFileRoleRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -188,6 +214,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public IReadOnlyList<ChoiceItem<OfficePartyRole>> PartyRoleOptions { get; }
     public IReadOnlyList<ChoiceItem<LedgerDirection>> OpnDirectionOptions { get; }
     public IReadOnlyList<ChoiceItem<PartyType>> ClientTypeOptions { get; }
+    public IReadOnlyList<ChoiceItem<PartyFileRoleType>> PartyFileRoleOptions { get; }
 
     public ICommand CreateFileCommand { get; }
     public ICommand RegisterMovementCommand { get; }
@@ -210,6 +237,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand AllocateClientReceiptCommand { get; }
     public ICommand RecordClientPaymentCommand { get; }
     public ICommand CorrectClientLedgerEntryCommand { get; }
+    public ICommand AddPartyFileRoleCommand { get; }
+    public ICommand RefreshPartyFileRolesCommand { get; }
 
     public string NewFileReference
     {
@@ -525,6 +554,15 @@ public sealed class MainWindowViewModel : ObservableObject
         get => _clientLedgerSummaryText;
         private set => SetProperty(ref _clientLedgerSummaryText, value);
     }
+
+    public Guid? SelectedClientOfficeFileId { get => _selectedClientOfficeFileId; set => SetProperty(ref _selectedClientOfficeFileId, value); }
+    public Guid? SelectedPromoterPartyId { get => _selectedPromoterPartyId; set => SetProperty(ref _selectedPromoterPartyId, value); }
+    public Guid? SelectedRightsHolderPartyId { get => _selectedRightsHolderPartyId; set => SetProperty(ref _selectedRightsHolderPartyId, value); }
+    public string ClientProjectReference { get => _clientProjectReference; set => SetProperty(ref _clientProjectReference, value); }
+    public string ClientPropertyUnitReference { get => _clientPropertyUnitReference; set => SetProperty(ref _clientPropertyUnitReference, value); }
+    public Guid? SelectedRolePartyId { get => _selectedRolePartyId; set => SetProperty(ref _selectedRolePartyId, value); }
+    public Guid? SelectedRoleOfficeFileId { get => _selectedRoleOfficeFileId; set => SetProperty(ref _selectedRoleOfficeFileId, value); }
+    public PartyFileRoleType SelectedPartyFileRole { get => _selectedPartyFileRole; set => SetProperty(ref _selectedPartyFileRole, value); }
 
     public string StatusMessage
     {
@@ -899,7 +937,7 @@ public sealed class MainWindowViewModel : ObservableObject
             await RefreshAsync();
             SelectedClientId = client.Id;
             await RefreshClientSubledgerAsync();
-            StatusMessage = $"تم إنشاء سجل الزبون: {client.DisplayName}.";
+            StatusMessage = $"تم إنشاء الطرف: {client.DisplayName}.";
         }
         catch (Exception exception)
         {
@@ -922,7 +960,9 @@ public sealed class MainWindowViewModel : ObservableObject
 
             await _clientSubledger.AllocateReceiptAsync(
                 clientId, sourceId, Money.FromDinars(amount),
-                DateOnly.FromDateTime(ClientEventDate.Value), ClientReference, ClientNotes);
+                DateOnly.FromDateTime(ClientEventDate.Value), ClientReference, ClientNotes,
+                CancellationToken.None, SelectedClientOfficeFileId, SelectedPromoterPartyId,
+                SelectedRightsHolderPartyId, ClientProjectReference, ClientPropertyUnitReference);
             ClientAmountText = string.Empty;
             ClientReference = string.Empty;
             ClientNotes = string.Empty;
@@ -1011,8 +1051,22 @@ public sealed class MainWindowViewModel : ObservableObject
         }
 
         var lines = await _clientSubledger.GetClientLedgerAsync(clientId);
+        var filesById = Files.ToDictionary(file => file.Id);
+        var partiesById = SdcClients.ToDictionary(party => party.Id);
         foreach (var line in lines)
         {
+            var officeFileReference = line.Entry.OfficeFileId is Guid fileId
+                && filesById.TryGetValue(fileId, out var officeFile)
+                    ? officeFile.Reference
+                    : "—";
+            var promoterName = line.Entry.PromoterPartyId is Guid promoterId
+                && partiesById.TryGetValue(promoterId, out var promoter)
+                    ? promoter.DisplayName
+                    : "—";
+            var rightsHolderName = line.Entry.RightsHolderPartyId is Guid rightsHolderId
+                && partiesById.TryGetValue(rightsHolderId, out var rightsHolder)
+                    ? rightsHolder.DisplayName
+                    : "—";
             SdcClientLedgerRows.Add(new SdcClientLedgerRow(
                 line.Entry.Id,
                 line.Entry.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
@@ -1028,7 +1082,12 @@ public sealed class MainWindowViewModel : ObservableObject
                 line.RunningBalance.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 line.Entry.Reference ?? "—",
                 line.Entry.Notes ?? "—",
-                line.Entry.SourceLedgerEntryId.ToString("D")));
+                line.Entry.SourceLedgerEntryId.ToString("D"),
+                officeFileReference,
+                line.Entry.ProjectReference ?? "—",
+                line.Entry.PropertyUnitReference ?? "—",
+                promoterName,
+                rightsHolderName));
         }
 
         if (SelectedClientLedgerEntryId is null
@@ -1048,6 +1107,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var sdcBalance = await _sdcLedger.GetPostedBalanceAsync();
         var clientParties = await _clientSubledger.ListClientsAsync();
         var postedClientSources = await _clientSubledger.ListPostedSdcLedgerEntriesAsync();
+        var partyFileRoles = await _partyFileRoleService.ListAllAsync();
 
         Files.Clear();
         foreach (var file in files)
@@ -1151,6 +1211,26 @@ public sealed class MainWindowViewModel : ObservableObject
         if (SelectedClientSourceLedgerEntryId is null
             || SdcClientSourceEntries.All(entry => entry.Id != SelectedClientSourceLedgerEntryId))
             SelectedClientSourceLedgerEntryId = SdcClientSourceEntries.FirstOrDefault()?.Id;
+
+        if (SelectedClientOfficeFileId is null || Files.All(file => file.Id != SelectedClientOfficeFileId))
+            SelectedClientOfficeFileId = Files.FirstOrDefault()?.Id;
+        if (SelectedRolePartyId is null || SdcClients.All(party => party.Id != SelectedRolePartyId))
+            SelectedRolePartyId = SdcClients.FirstOrDefault()?.Id;
+        if (SelectedRoleOfficeFileId is null || Files.All(file => file.Id != SelectedRoleOfficeFileId))
+            SelectedRoleOfficeFileId = Files.FirstOrDefault()?.Id;
+
+        PartyFileRoleRows.Clear();
+        foreach (var relation in partyFileRoles)
+        {
+            var partyName = clientParties.FirstOrDefault(party => party.Id == relation.PartyId)?.DisplayName ?? "طرف غير موجود";
+            var fileReference = files.FirstOrDefault(file => file.Id == relation.OfficeFileId)?.Reference ?? "ملف غير موجود";
+            PartyFileRoleRows.Add(new PartyFileRoleRow(
+                relation.Id,
+                partyName,
+                fileReference,
+                GetPartyFileRoleLabel(relation.Role),
+                relation.CreatedAtUtc.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)));
+        }
 
         Parties.Clear();
         foreach (var party in parties)
@@ -1391,6 +1471,40 @@ public sealed class MainWindowViewModel : ObservableObject
             _ => "غير محدد"
         };
 
+    private async Task AddPartyFileRoleAsync()
+    {
+        try
+        {
+            if (SelectedRolePartyId is not Guid partyId || SelectedRoleOfficeFileId is not Guid fileId)
+            {
+                StatusMessage = "اختر الطرف وملف التوثيق لإضافة العلاقة.";
+                return;
+            }
+
+            await _partyFileRoleService.AddRoleAsync(partyId, fileId, SelectedPartyFileRole);
+            await RefreshAsync();
+            StatusMessage = "تم ربط الطرف بملف التوثيق بالدور المحدد.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر ربط الطرف بالملف: {exception.Message}";
+        }
+    }
+
+    private static string GetPartyFileRoleLabel(PartyFileRoleType role) =>
+        role switch
+        {
+            PartyFileRoleType.Client => "زبون",
+            PartyFileRoleType.Depositor => "مودع",
+            PartyFileRoleType.RightsHolder => "صاحب حق",
+            PartyFileRoleType.Beneficiary => "مستفيد",
+            PartyFileRoleType.Promoter => "مرقٍ عقاري",
+            PartyFileRoleType.Bank => "بنك",
+            PartyFileRoleType.TaxCollector => "قباضة الضرائب",
+            PartyFileRoleType.Other => "آخر",
+            _ => "غير محدد"
+        };
+
     private static string GetPaymentMethodLabel(PaymentMethod paymentMethod) =>
         paymentMethod switch
         {
@@ -1415,4 +1529,5 @@ public sealed record TreasuryStatementLineRow(Guid Id, string OccurredOnText, st
 public sealed record TreasuryMatchCandidateRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference);
 public sealed record SdcClientRow(Guid Id, string DisplayName, string PartyTypeLabel);
 public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string StatusLabel);
-public sealed record SdcClientLedgerRow(Guid Id, string OccurredOnText, string EntryTypeLabel, string DirectionLabel, string AmountText, string RunningBalanceText, string Reference, string Notes, string SourceLedgerEntryIdText);
+public sealed record SdcClientLedgerRow(Guid Id, string OccurredOnText, string EntryTypeLabel, string DirectionLabel, string AmountText, string RunningBalanceText, string Reference, string Notes, string SourceLedgerEntryIdText, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string PromoterName, string RightsHolderName);
+public sealed record PartyFileRoleRow(Guid Id, string PartyName, string OfficeFileReference, string RoleLabel, string CreatedOnText);

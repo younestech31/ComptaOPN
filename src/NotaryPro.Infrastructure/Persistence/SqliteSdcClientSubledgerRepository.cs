@@ -108,6 +108,8 @@ public sealed class SqliteSdcClientSubledgerRepository(
             if (source.Status != LedgerEntryStatus.Posted)
                 throw new InvalidOperationException("Only posted SDC movements can be distributed.");
 
+            await ValidateFinancialContextAsync(context, entry, token);
+
             if (entry.EntryType == SdcClientLedgerEntryType.Correction)
             {
                 await ValidateCorrectionAsync(context, entry, source, token);
@@ -139,6 +141,18 @@ public sealed class SqliteSdcClientSubledgerRepository(
             }
 
             context.SdcClientLedgerEntries.Add(ToRecord(entry));
+            if (HasFinancialContext(entry))
+                context.SdcClientLedgerContexts.Add(ToContextRecord(entry));
+
+            if (entry.OfficeFileId is Guid fileId)
+            {
+                await EnsurePartyFileRoleAsync(context, entry.PartyId, fileId, PartyFileRoleType.Client, entry.RecordedAtUtc, token);
+                if (entry.PromoterPartyId is Guid promoterId)
+                    await EnsurePartyFileRoleAsync(context, promoterId, fileId, PartyFileRoleType.Promoter, entry.RecordedAtUtc, token);
+                if (entry.RightsHolderPartyId is Guid rightsHolderId)
+                    await EnsurePartyFileRoleAsync(context, rightsHolderId, fileId, PartyFileRoleType.RightsHolder, entry.RecordedAtUtc, token);
+            }
+
             await context.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
         }, cancellationToken);
@@ -150,6 +164,7 @@ public sealed class SqliteSdcClientSubledgerRepository(
         _database.WithContextAsync(async (context, token) =>
         {
             var record = await context.SdcClientLedgerEntries.AsNoTracking()
+                .Include(item => item.Context)
                 .SingleOrDefaultAsync(item => item.Id == entryId, token);
             return record is null ? null : FromRecord(record);
         }, cancellationToken);
@@ -160,6 +175,7 @@ public sealed class SqliteSdcClientSubledgerRepository(
         _database.WithContextAsync<IReadOnlyList<SdcClientLedgerEntry>>(async (context, token) =>
         {
             var records = await context.SdcClientLedgerEntries.AsNoTracking()
+                .Include(item => item.Context)
                 .Where(item => item.PartyId == partyId)
                 .OrderBy(item => item.OccurredOn)
                 .ThenBy(item => item.RecordedAtUtcUnixMs)
@@ -237,6 +253,66 @@ public sealed class SqliteSdcClientSubledgerRepository(
                 Money.FromCentimes(checked(distributedReceiptsCentimes - distributedDisbursementsCentimes)));
         }, cancellationToken);
 
+    private static bool HasFinancialContext(SdcClientLedgerEntry entry) =>
+        entry.OfficeFileId is not null
+        || entry.PromoterPartyId is not null
+        || entry.RightsHolderPartyId is not null
+        || entry.ProjectReference is not null
+        || entry.PropertyUnitReference is not null;
+
+    private static async Task ValidateFinancialContextAsync(
+        OfficeDbContext context,
+        SdcClientLedgerEntry entry,
+        CancellationToken cancellationToken)
+    {
+        if (entry.OfficeFileId is Guid fileId
+            && !await context.OfficeFiles.AsNoTracking().AnyAsync(file => file.Id == fileId, cancellationToken))
+            throw new KeyNotFoundException($"Office file '{fileId}' does not exist.");
+
+        if (entry.PromoterPartyId is Guid promoterId
+            && !await context.Parties.AsNoTracking().AnyAsync(party => party.Id == promoterId, cancellationToken))
+            throw new KeyNotFoundException($"Promoter party '{promoterId}' does not exist.");
+
+        if (entry.RightsHolderPartyId is Guid rightsHolderId
+            && !await context.Parties.AsNoTracking().AnyAsync(party => party.Id == rightsHolderId, cancellationToken))
+            throw new KeyNotFoundException($"Rights-holder party '{rightsHolderId}' does not exist.");
+    }
+
+    private static async Task EnsurePartyFileRoleAsync(
+        OfficeDbContext context,
+        Guid partyId,
+        Guid officeFileId,
+        PartyFileRoleType role,
+        DateTimeOffset createdAtUtc,
+        CancellationToken cancellationToken)
+    {
+        var exists = await context.PartyFileRoles.AnyAsync(item =>
+            item.PartyId == partyId
+            && item.OfficeFileId == officeFileId
+            && item.Role == role, cancellationToken);
+        if (exists)
+            return;
+
+        context.PartyFileRoles.Add(new PartyFileRoleRecord
+        {
+            Id = Guid.NewGuid(),
+            PartyId = partyId,
+            OfficeFileId = officeFileId,
+            Role = role,
+            CreatedAtUtcUnixMs = createdAtUtc.ToUnixTimeMilliseconds()
+        });
+    }
+
+    private static SdcClientLedgerContextRecord ToContextRecord(SdcClientLedgerEntry entry) => new()
+    {
+        LedgerEntryId = entry.Id,
+        OfficeFileId = entry.OfficeFileId,
+        PromoterPartyId = entry.PromoterPartyId,
+        RightsHolderPartyId = entry.RightsHolderPartyId,
+        ProjectReference = entry.ProjectReference,
+        PropertyUnitReference = entry.PropertyUnitReference
+    };
+
     private static async Task ValidateCorrectionAsync(
         OfficeDbContext context,
         SdcClientLedgerEntry entry,
@@ -247,6 +323,7 @@ public sealed class SqliteSdcClientSubledgerRepository(
             throw new InvalidOperationException("A correction must identify the original client ledger entry.");
 
         var originalRecord = await context.SdcClientLedgerEntries.AsNoTracking()
+            .Include(item => item.Context)
             .SingleOrDefaultAsync(
                 item => item.Id == originalId
                     && item.PartyId == entry.PartyId
@@ -335,7 +412,12 @@ public sealed class SqliteSdcClientSubledgerRepository(
             DateTimeOffset.FromUnixTimeMilliseconds(record.RecordedAtUtcUnixMs),
             record.Reference,
             record.Notes,
-            record.ReversesEntryId);
+            record.ReversesEntryId,
+            record.Context?.OfficeFileId,
+            record.Context?.PromoterPartyId,
+            record.Context?.RightsHolderPartyId,
+            record.Context?.ProjectReference,
+            record.Context?.PropertyUnitReference);
 
     private static LedgerEntry FromRecord(LedgerEntryRecord record) =>
         LedgerEntry.Rehydrate(

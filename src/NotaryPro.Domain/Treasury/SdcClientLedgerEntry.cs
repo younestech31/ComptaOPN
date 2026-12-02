@@ -21,7 +21,12 @@ public sealed class SdcClientLedgerEntry
         DateTimeOffset recordedAtUtc,
         string? reference,
         string? notes,
-        Guid? reversesEntryId)
+        Guid? reversesEntryId,
+        Guid? officeFileId,
+        Guid? promoterPartyId,
+        Guid? rightsHolderPartyId,
+        string? projectReference,
+        string? propertyUnitReference)
     {
         Id = id;
         PartyId = partyId;
@@ -35,6 +40,11 @@ public sealed class SdcClientLedgerEntry
         Reference = reference;
         Notes = notes;
         ReversesEntryId = reversesEntryId;
+        OfficeFileId = officeFileId;
+        PromoterPartyId = promoterPartyId;
+        RightsHolderPartyId = rightsHolderPartyId;
+        ProjectReference = projectReference;
+        PropertyUnitReference = propertyUnitReference;
     }
 
     public Guid Id { get; }
@@ -49,6 +59,11 @@ public sealed class SdcClientLedgerEntry
     public string? Reference { get; }
     public string? Notes { get; }
     public Guid? ReversesEntryId { get; }
+    public Guid? OfficeFileId { get; }
+    public Guid? PromoterPartyId { get; }
+    public Guid? RightsHolderPartyId { get; }
+    public string? ProjectReference { get; }
+    public string? PropertyUnitReference { get; }
 
     public static SdcClientLedgerEntry CreateAllocation(
         Guid partyId,
@@ -58,15 +73,24 @@ public sealed class SdcClientLedgerEntry
         DateOnly occurredOn,
         string? reference,
         string? notes,
-        DateTimeOffset recordedAtUtc)
+        DateTimeOffset recordedAtUtc,
+        Guid? officeFileId = null,
+        Guid? promoterPartyId = null,
+        Guid? rightsHolderPartyId = null,
+        string? projectReference = null,
+        string? propertyUnitReference = null)
     {
         ValidateSource(partyId, sdcAccountId, source, LedgerDirection.Receipt, amount, occurredOn, recordedAtUtc);
+        ValidateContext(officeFileId, promoterPartyId, rightsHolderPartyId);
         return new SdcClientLedgerEntry(
             Guid.NewGuid(), partyId, sdcAccountId, source.Id,
             SdcClientLedgerEntryType.Allocation, LedgerDirection.Receipt,
             amount, occurredOn, recordedAtUtc.ToUniversalTime(),
             NormalizeOptional(reference, nameof(reference), 120),
-            NormalizeOptional(notes, nameof(notes), 500), null);
+            NormalizeOptional(notes, nameof(notes), 500), null,
+            officeFileId, promoterPartyId, rightsHolderPartyId,
+            NormalizeOptional(projectReference, nameof(projectReference), 80),
+            NormalizeOptional(propertyUnitReference, nameof(propertyUnitReference), 80));
     }
 
     public static SdcClientLedgerEntry CreatePayment(
@@ -77,15 +101,24 @@ public sealed class SdcClientLedgerEntry
         DateOnly occurredOn,
         string? reference,
         string? notes,
-        DateTimeOffset recordedAtUtc)
+        DateTimeOffset recordedAtUtc,
+        Guid? officeFileId = null,
+        Guid? promoterPartyId = null,
+        Guid? rightsHolderPartyId = null,
+        string? projectReference = null,
+        string? propertyUnitReference = null)
     {
         ValidateSource(partyId, sdcAccountId, source, LedgerDirection.Disbursement, amount, occurredOn, recordedAtUtc);
+        ValidateContext(officeFileId, promoterPartyId, rightsHolderPartyId);
         return new SdcClientLedgerEntry(
             Guid.NewGuid(), partyId, sdcAccountId, source.Id,
             SdcClientLedgerEntryType.Payment, LedgerDirection.Disbursement,
             amount, occurredOn, recordedAtUtc.ToUniversalTime(),
             NormalizeOptional(reference, nameof(reference), 120),
-            NormalizeOptional(notes, nameof(notes), 500), null);
+            NormalizeOptional(notes, nameof(notes), 500), null,
+            officeFileId, promoterPartyId, rightsHolderPartyId,
+            NormalizeOptional(projectReference, nameof(projectReference), 80),
+            NormalizeOptional(propertyUnitReference, nameof(propertyUnitReference), 80));
     }
 
     public static SdcClientLedgerEntry CreateCorrection(
@@ -113,7 +146,9 @@ public sealed class SdcClientLedgerEntry
                 ? LedgerDirection.Disbursement
                 : LedgerDirection.Receipt,
             amount, occurredOn, recordedAtUtc.ToUniversalTime(),
-            null, normalizedReason, original.Id);
+            null, normalizedReason, original.Id,
+            original.OfficeFileId, original.PromoterPartyId, original.RightsHolderPartyId,
+            original.ProjectReference, original.PropertyUnitReference);
     }
 
     public static SdcClientLedgerEntry Rehydrate(
@@ -128,10 +163,16 @@ public sealed class SdcClientLedgerEntry
         DateTimeOffset recordedAtUtc,
         string? reference,
         string? notes,
-        Guid? reversesEntryId)
+        Guid? reversesEntryId,
+        Guid? officeFileId = null,
+        Guid? promoterPartyId = null,
+        Guid? rightsHolderPartyId = null,
+        string? projectReference = null,
+        string? propertyUnitReference = null)
     {
         if (id == Guid.Empty || partyId == Guid.Empty || treasuryAccountId == Guid.Empty || sourceLedgerEntryId == Guid.Empty)
             throw new ArgumentException("Valid entry, party, account, and source ledger identifiers are required.");
+        ValidateContext(officeFileId, promoterPartyId, rightsHolderPartyId);
         if (!Enum.IsDefined(entryType) || !Enum.IsDefined(direction))
             throw new ArgumentOutOfRangeException(nameof(entryType));
         if (amount <= Money.Zero || occurredOn == DateOnly.MinValue || recordedAtUtc == DateTimeOffset.MinValue)
@@ -152,7 +193,21 @@ public sealed class SdcClientLedgerEntry
             entryType, direction, amount, occurredOn, recordedAtUtc.ToUniversalTime(),
             NormalizeOptional(reference, nameof(reference), 120),
             NormalizeOptional(notes, nameof(notes), 500),
-            reversesEntryId);
+            reversesEntryId,
+            officeFileId,
+            promoterPartyId,
+            rightsHolderPartyId,
+            NormalizeOptional(projectReference, nameof(projectReference), 80),
+            NormalizeOptional(propertyUnitReference, nameof(propertyUnitReference), 80));
+    }
+
+    private static void ValidateContext(
+        Guid? officeFileId,
+        Guid? promoterPartyId,
+        Guid? rightsHolderPartyId)
+    {
+        if (officeFileId == Guid.Empty || promoterPartyId == Guid.Empty || rightsHolderPartyId == Guid.Empty)
+            throw new ArgumentException("Optional file and party references cannot contain an empty identifier.");
     }
 
     private static void ValidateSource(

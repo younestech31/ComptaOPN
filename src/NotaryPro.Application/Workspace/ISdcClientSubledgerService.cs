@@ -18,7 +18,12 @@ public interface ISdcClientSubledgerService
         DateOnly occurredOn,
         string? reference,
         string? notes,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid? officeFileId = null,
+        Guid? promoterPartyId = null,
+        Guid? rightsHolderPartyId = null,
+        string? projectReference = null,
+        string? propertyUnitReference = null);
 
     Task<SdcClientLedgerEntry> RecordPaymentAsync(
         Guid partyId,
