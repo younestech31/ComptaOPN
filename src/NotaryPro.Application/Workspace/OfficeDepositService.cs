@@ -30,7 +30,7 @@ public sealed class OfficeDepositService(
 
         var accountId = await _repository.GetAccountIdAsync(accountCode, cancellationToken);
         var deposit = OfficeDeposit.Create(
-            accountId, officeFileId, depositorPartyId, rightsHolderPartyId,
+            accountId, accountCode, officeFileId, depositorPartyId, rightsHolderPartyId,
             beneficiaryPartyId, originalAmount, occurredOn, reference, notes, _clock.UtcNow);
         await _repository.AddAsync(deposit, cancellationToken);
         return deposit;
