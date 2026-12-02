@@ -14,6 +14,8 @@ public interface ITreasuryReconciliationService
         Money closingBalance,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<TreasuryStatement>> ListStatementsAsync(TreasuryAccountCode accountCode, CancellationToken cancellationToken = default);
+
     Task<TreasuryStatementLine> AddStatementLineAsync(
         Guid statementId,
         LedgerDirection direction,
