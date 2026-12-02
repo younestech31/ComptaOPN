@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 7;
+    internal const int CurrentSchemaVersion = 8;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -590,6 +590,75 @@ internal static class SqliteSchemaMigrator
                 """
                 CREATE INDEX IF NOT EXISTS IX_sdc_allocation_hold_releases_hold
                     ON sdc_allocation_hold_releases(hold_id, released_at_utc_unix_ms);
+                """
+            ]),
+        new(
+            8,
+            "20261202_0007_incoming_loan_cheques",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS incoming_loan_cheques (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    bank_party_id TEXT NOT NULL,
+                    cheque_number TEXT NOT NULL COLLATE NOCASE CHECK (length(trim(cheque_number)) > 0),
+                    cheque_date TEXT NOT NULL,
+                    approved_loan_amount_centimes INTEGER NOT NULL CHECK (approved_loan_amount_centimes > 0),
+                    released_loan_amount_centimes INTEGER NOT NULL CHECK (released_loan_amount_centimes > 0),
+                    cheque_amount_centimes INTEGER NOT NULL CHECK (cheque_amount_centimes > 0),
+                    borrower_party_id TEXT NOT NULL,
+                    office_file_id TEXT NOT NULL,
+                    promoter_party_id TEXT NULL,
+                    loan_reference TEXT NOT NULL CHECK (length(trim(loan_reference)) > 0),
+                    project_reference TEXT NULL,
+                    property_unit_reference TEXT NULL,
+                    received_at_utc_unix_ms INTEGER NOT NULL CHECK (received_at_utc_unix_ms > 0),
+                    CONSTRAINT CK_incoming_loan_cheques_amounts CHECK (
+                        released_loan_amount_centimes <= approved_loan_amount_centimes
+                        AND cheque_amount_centimes <= released_loan_amount_centimes
+                    ),
+                    FOREIGN KEY (bank_party_id) REFERENCES parties(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (borrower_party_id) REFERENCES parties(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (office_file_id) REFERENCES office_files(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (promoter_party_id) REFERENCES parties(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_incoming_loan_cheques_bank_number
+                    ON incoming_loan_cheques(bank_party_id, cheque_number);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_incoming_loan_cheques_office_file
+                    ON incoming_loan_cheques(office_file_id);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS incoming_loan_cheque_events (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    cheque_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK (sequence > 0),
+                    event_type TEXT NOT NULL CHECK (event_type IN ('Received', 'Deposited', 'PendingCollection', 'Collected', 'Returned', 'Rejected', 'Cancelled')),
+                    occurred_at_utc_unix_ms INTEGER NOT NULL CHECK (occurred_at_utc_unix_ms > 0),
+                    recorded_at_utc_unix_ms INTEGER NOT NULL CHECK (recorded_at_utc_unix_ms > 0),
+                    reference TEXT NULL,
+                    notes TEXT NULL,
+                    sdc_ledger_entry_id TEXT NULL,
+                    treasury_account_id TEXT NULL,
+                    CONSTRAINT CK_incoming_loan_cheque_events_shape CHECK (
+                        (event_type = 'Collected' AND sdc_ledger_entry_id IS NOT NULL AND treasury_account_id IS NOT NULL)
+                        OR
+                        (event_type <> 'Collected' AND sdc_ledger_entry_id IS NULL AND treasury_account_id IS NULL)
+                    ),
+                    FOREIGN KEY (cheque_id) REFERENCES incoming_loan_cheques(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (sdc_ledger_entry_id, treasury_account_id)
+                        REFERENCES ledger_entries(id, treasury_account_id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_incoming_loan_cheque_events_sequence
+                    ON incoming_loan_cheque_events(cheque_id, sequence);
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_incoming_loan_cheque_events_sdc_entry
+                    ON incoming_loan_cheque_events(sdc_ledger_entry_id);
                 """
             ])
     ];
