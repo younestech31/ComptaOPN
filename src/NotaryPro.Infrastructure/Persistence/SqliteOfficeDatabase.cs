@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 2;
+    internal const int CurrentSchemaVersion = 3;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -338,6 +338,59 @@ internal static class SqliteSchemaMigrator
                 """
                 CREATE INDEX IX_schema_migrations_applied_at_utc
                     ON schema_migrations(applied_at_utc_unix_ms);
+                """
+            ]),
+        new(
+            3,
+            "20261202_0002_opn_sdc_ledger",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS treasury_accounts (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    code TEXT NOT NULL COLLATE NOCASE,
+                    display_name TEXT NOT NULL,
+                    is_active INTEGER NOT NULL CHECK (is_active IN (0, 1)),
+                    CONSTRAINT CK_treasury_accounts_code CHECK (code IN ('OPN', 'SDC'))
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_treasury_accounts_code
+                    ON treasury_accounts(code);
+                """,
+                """
+                INSERT OR IGNORE INTO treasury_accounts (id, code, display_name, is_active)
+                VALUES
+                    ('10000000-0000-4000-8000-000000000001', 'OPN', 'حساب المكتب (OPN)', 1),
+                    ('10000000-0000-4000-8000-000000000002', 'SDC', 'حساب الزبائن (SDC)', 1);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS ledger_entries (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    treasury_account_id TEXT NOT NULL,
+                    direction TEXT NOT NULL CHECK (direction IN ('Receipt', 'Disbursement')),
+                    amount_centimes INTEGER NOT NULL CHECK (amount_centimes > 0),
+                    occurred_on TEXT NOT NULL,
+                    recorded_at_utc_unix_ms INTEGER NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('PendingEvidence', 'Posted')),
+                    reference TEXT NULL,
+                    evidence_reference TEXT NULL,
+                    notes TEXT NULL,
+                    posted_at_utc_unix_ms INTEGER NULL,
+                    CONSTRAINT CK_ledger_entries_evidence CHECK (
+                        (status = 'PendingEvidence' AND evidence_reference IS NULL AND posted_at_utc_unix_ms IS NULL)
+                        OR
+                        (status = 'Posted' AND length(trim(evidence_reference)) > 0 AND posted_at_utc_unix_ms IS NOT NULL)
+                    ),
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_ledger_entries_account_date
+                    ON ledger_entries(treasury_account_id, occurred_on);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_ledger_entries_account_status
+                    ON ledger_entries(treasury_account_id, status);
                 """
             ])
     ];

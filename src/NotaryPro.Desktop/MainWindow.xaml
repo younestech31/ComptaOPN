@@ -77,6 +77,52 @@
                     </Border>
                 </UniformGrid>
 
+                <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.7*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                            <TextBlock Text="دفتر حساب المكتب OPN" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                            <TextBlock Text="الرصيد المرحّل — لا يشمل الحركات التي تنتظر الإثبات" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,4" />
+                            <TextBlock Text="{Binding OpnBalanceText, StringFormat={}{0} دج}" FontSize="26" FontWeight="Bold" Foreground="{StaticResource BrandBrush}" Margin="0,0,0,10" />
+                            <DataGrid ItemsSource="{Binding OpnEntries}"
+                                      SelectedValuePath="Id"
+                                      SelectedValue="{Binding SelectedOpnEntryId, Mode=TwoWay}"
+                                      MinHeight="170"
+                                      MaxHeight="230">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredOnText}" Width="95" />
+                                    <DataGridTextColumn Header="النوع" Binding="{Binding DirectionLabel}" Width="65" />
+                                    <DataGridTextColumn Header="المبلغ (دج)" Binding="{Binding AmountText}" Width="105" />
+                                    <DataGridTextColumn Header="مرجع الحركة" Binding="{Binding Reference}" Width="130" />
+                                    <DataGridTextColumn Header="مرجع الإثبات" Binding="{Binding EvidenceReference}" Width="130" />
+                                    <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="95" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                            <TextBlock Text="تسجيل حركة OPN" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                            <TextBlock Text="تبدأ الحركة قيد الإثبات ولا تؤثر في الرصيد قبل ترحيلها" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,8" />
+                            <TextBlock Text="نوع الحركة" FontSize="12" FontWeight="SemiBold" />
+                            <ComboBox ItemsSource="{Binding OpnDirectionOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedOpnDirection}" />
+                            <TextBlock Text="تاريخ الحركة" FontSize="12" FontWeight="SemiBold" />
+                            <DatePicker SelectedDate="{Binding OpnDate, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="المبلغ بالدينار" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding OpnAmountText, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="مرجع المستند (اختياري)" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding OpnReference, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="ملاحظات (اختياري)" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding OpnNotes, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Content="تسجيل حركة OPN" Command="{Binding RegisterOpnEntryCommand}" HorizontalAlignment="Stretch" Margin="0,4,0,10" />
+                            <TextBlock Text="ترحيل الحركة المحددة بعد الإثبات" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding OpnEvidenceReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="أدخل مرجع الوصل أو المستند المؤيد" />
+                            <Button Content="ترحيل وإدراجها في الرصيد" Command="{Binding PostSelectedOpnEntryCommand}" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
                 <Grid Margin="0,0,0,18">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.7*" />

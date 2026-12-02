@@ -117,7 +117,10 @@ public partial class App : System.Windows.Application
 
             var workspace = new OfficeWorkspaceService(files, movements, clock);
             var partyService = new OfficePartyService(files, parties, clock);
-            var viewModel = new MainWindowViewModel(workspace, partyService);
+            var opnLedger = new OpnLedgerService(
+                new SqliteOpnLedgerRepository(_database!),
+                clock);
+            var viewModel = new MainWindowViewModel(workspace, partyService, opnLedger);
 
             await viewModel.InitializeAsync();
 

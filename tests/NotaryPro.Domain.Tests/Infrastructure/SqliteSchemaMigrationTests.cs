@@ -21,7 +21,7 @@ public sealed class SqliteSchemaMigrationTests
             await database.InitializeAsync(CancellationToken);
 
             using var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
-            Assert.Equal(2, ReadUserVersion(connection));
+            Assert.Equal(3, ReadUserVersion(connection));
             Assert.Equal(1L, ExecuteScalarLong(
                 connection,
                 "SELECT COUNT(*) FROM schema_migrations WHERE version = 2 AND migration_id = '20261202_0001_schema_migration_history';"));
@@ -55,7 +55,7 @@ public sealed class SqliteSchemaMigrationTests
             }
 
             using var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
-            Assert.Equal(2, ReadUserVersion(connection));
+            Assert.Equal(3, ReadUserVersion(connection));
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM office_files;"));
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM schema_migrations WHERE version = 2;"));
         }
@@ -139,7 +139,7 @@ public sealed class SqliteSchemaMigrationTests
             }
 
             using var verification = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(restoredPath, Key);
-            Assert.Equal(2, ReadUserVersion(verification));
+            Assert.Equal(3, ReadUserVersion(verification));
         }
         finally
         {
@@ -155,21 +155,29 @@ public sealed class SqliteSchemaMigrationTests
             .UseSqlite(connection)
             .Options;
 
-        await using var context = new OfficeDbContext(options);
-        await context.Database.EnsureCreatedAsync(CancellationToken);
-        context.OfficeFiles.Add(new OfficeFileRecord
+        await using (var context = new OfficeDbContext(options))
         {
-            Id = fileId,
-            Reference = "SYN-V1-PRESERVE",
-            Title = "Synthetic v1 record",
-            OpenedOn = new DateOnly(2026, 11, 30),
-            Status = OfficeFileStatus.Open,
-            CreatedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-        });
-        await context.SaveChangesAsync(CancellationToken);
+            // Build the known v1 baseline from the EF model, then remove the
+            // later account/ledger tables so this fixture is genuinely v1.
+            await context.Database.EnsureCreatedAsync(CancellationToken);
+            context.OfficeFiles.Add(new OfficeFileRecord
+            {
+                Id = fileId,
+                Reference = "SYN-V1-PRESERVE",
+                Title = "Synthetic v1 record",
+                OpenedOn = new DateOnly(2026, 11, 30),
+                Status = OfficeFileStatus.Open,
+                CreatedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            });
+            await context.SaveChangesAsync(CancellationToken);
+        }
 
         using var version = connection.CreateCommand();
-        version.CommandText = "PRAGMA user_version = 1;";
+        version.CommandText = """
+            DROP TABLE ledger_entries;
+            DROP TABLE treasury_accounts;
+            PRAGMA user_version = 1;
+            """;
         version.ExecuteNonQuery();
     }
 
