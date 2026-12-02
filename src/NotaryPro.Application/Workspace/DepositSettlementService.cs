@@ -67,7 +67,10 @@ public sealed class DepositSettlementService(
             foreach (var cheque in cheques)
             {
                 var events = await _settlements.ListChequeEventsAsync(cheque.Id, cancellationToken);
-                var latest = events.OrderBy(item => item.Sequence).LastOrDefault();
+                var orderedEvents = events.OrderBy(item => item.Sequence).ToArray();
+                var latest = orderedEvents.LastOrDefault();
+                var latestIssue = orderedEvents.LastOrDefault(item =>
+                    item.EventType == DepositSettlementChequeEventType.Issued);
                 var status = latest is null
                     ? DepositSettlementChequeStatus.Draft
                     : DepositSettlementChequeEvent.ToStatus(latest.EventType);
@@ -75,8 +78,8 @@ public sealed class DepositSettlementService(
                 chequeSnapshots.Add(new DepositSettlementChequeSnapshot(
                     cheque,
                     status,
-                    latest?.EventType == DepositSettlementChequeEventType.Issued ? latest.ChequeNumber : null,
-                    latest?.EventType == DepositSettlementChequeEventType.Issued ? latest.ChequeDate : null,
+                    latestIssue?.ChequeNumber,
+                    latestIssue?.ChequeDate,
                     latest?.EvidenceReference,
                     latest?.Notes));
             }
