@@ -5,8 +5,8 @@ namespace NotaryPro.Infrastructure.Persistence;
 
 /// <summary>
 /// Restores a verified encrypted backup to a local database path. When a target
-/// database already exists, it is moved to a unique pre-restore path first and
-/// is never deleted by this service.
+/// database already exists, it is atomically replaced while its previous bytes
+/// are preserved at a unique pre-restore path.
 /// </summary>
 public static class SqliteBackupRestoreService
 {
@@ -42,6 +42,7 @@ public static class SqliteBackupRestoreService
         var temporaryPath = Path.Combine(
             destinationDirectory,
             $".{Path.GetFileName(fullDestinationPath)}.{Guid.NewGuid():N}.restore-partial");
+        var temporaryFileExists = true;
 
         string? previousDatabasePath = null;
         try
@@ -91,12 +92,12 @@ public static class SqliteBackupRestoreService
                     fullDestinationPath,
                     previousDatabasePath,
                     ignoreMetadataErrors: false);
-                temporaryPath = null;
+                temporaryFileExists = false;
             }
             else
             {
                 File.Move(temporaryPath, fullDestinationPath);
-                temporaryPath = null;
+                temporaryFileExists = false;
             }
 
             var restoredInfo = new FileInfo(fullDestinationPath);
@@ -109,9 +110,12 @@ public static class SqliteBackupRestoreService
         }
         finally
         {
-            CleanupSidecars(temporaryPath);
-            if (File.Exists(temporaryPath))
-                File.Delete(temporaryPath);
+            if (temporaryFileExists)
+            {
+                CleanupSidecars(temporaryPath);
+                if (File.Exists(temporaryPath))
+                    File.Delete(temporaryPath);
+            }
         }
     }
 
