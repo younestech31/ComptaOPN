@@ -126,8 +126,11 @@ public partial class App : System.Windows.Application
             var reconciliation = new TreasuryReconciliationService(
                 new SqliteTreasuryReconciliationRepository(_database!),
                 clock);
+            var clientSubledger = new SdcClientSubledgerService(
+                new SqliteSdcClientSubledgerRepository(_database!),
+                clock);
             var viewModel = new MainWindowViewModel(
-                workspace, partyService, opnLedger, sdcLedger, reconciliation);
+                workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger);
 
             await viewModel.InitializeAsync();
 
