@@ -1125,10 +1125,14 @@ public sealed class MainWindowViewModel : ObservableObject
         }
 
         var lines = await _clientSubledger.GetClientLedgerAsync(clientId);
+        var sourceRowsById = SdcClientSourceEntries.ToDictionary(item => item.Id);
         var filesById = Files.ToDictionary(file => file.Id);
         var partiesById = SdcClients.ToDictionary(party => party.Id);
         foreach (var line in lines)
         {
+            var originatingChequeNumber = sourceRowsById.TryGetValue(line.Entry.SourceLedgerEntryId, out var sourceRow)
+                ? sourceRow.IncomingChequeNumber
+                : "—";
             var officeFileReference = line.Entry.OfficeFileId is Guid fileId
                 && filesById.TryGetValue(fileId, out var officeFile)
                     ? officeFile.Reference
@@ -1157,6 +1161,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 line.Entry.Reference ?? "—",
                 line.Entry.Notes ?? "—",
                 line.Entry.SourceLedgerEntryId.ToString("D"),
+                originatingChequeNumber,
                 officeFileReference,
                 line.Entry.ProjectReference ?? "—",
                 line.Entry.PropertyUnitReference ?? "—",
@@ -1273,10 +1278,21 @@ public sealed class MainWindowViewModel : ObservableObject
         if (SelectedClientId is null || SdcClients.All(client => client.Id != SelectedClientId))
             SelectedClientId = SdcClients.FirstOrDefault()?.Id;
 
+        var chequeNumberBySdcEntryId = incomingCheques
+            .SelectMany(snapshot => snapshot.Events
+                .Where(item => item.SdcLedgerEntryId is not null)
+                .Select(item => new
+                {
+                    LedgerEntryId = item.SdcLedgerEntryId!.Value,
+                    snapshot.Cheque.ChequeNumber
+                }))
+            .ToDictionary(item => item.LedgerEntryId, item => item.ChequeNumber);
+
         SdcClientSourceEntries.Clear();
         foreach (var availability in sourceAvailability)
         {
             var source = availability.Source;
+            chequeNumberBySdcEntryId.TryGetValue(source.Id, out var originatingChequeNumber);
             SdcClientSourceEntries.Add(new SdcClientSourceRow(
                 source.Id,
                 source.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
@@ -1285,6 +1301,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 availability.DistributedAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 availability.HeldAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 availability.AvailableAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                originatingChequeNumber ?? "—",
                 source.Reference ?? "—",
                 "مرحّل"));
         }
@@ -1316,6 +1333,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 availability.Source.Id,
                 availability.Source.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
                 availability.Source.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                chequeNumberBySdcEntryId.TryGetValue(availability.Source.Id, out var chequeNumber) ? chequeNumber : "—",
                 availability.Source.Reference ?? "—"));
         }
         if (SelectedChequeSdcEntryId is null
@@ -1840,13 +1858,13 @@ public sealed record TreasuryStatementRow(Guid Id, string Reference, string Peri
 public sealed record TreasuryStatementLineRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string MatchStatusLabel);
 public sealed record TreasuryMatchCandidateRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference);
 public sealed record SdcClientRow(Guid Id, string DisplayName, string PartyTypeLabel);
-public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string DistributedAmountText, string HeldAmountText, string AvailableAmountText, string Reference, string StatusLabel);
+public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string DistributedAmountText, string HeldAmountText, string AvailableAmountText, string IncomingChequeNumber, string Reference, string StatusLabel);
 public sealed record SdcAllocationHoldRow(Guid Id, string SourceReference, string AmountText, string ReleasedAmountText, string RemainingAmountText, string Reason, string CreatedOnText, string StatusLabel);
 public sealed record IncomingLoanChequeRow(Guid Id, string ChequeNumber, string BankName, string ChequeDateText, string ApprovedAmountText, string ReleasedAmountText, string ChequeAmountText, string BorrowerName, string OfficeFileReference, string PromoterName, string LoanReference, string ProjectReference, string PropertyUnitReference, string StatusLabel);
 public sealed record IncomingLoanChequeEventRow(int Sequence, string EventTypeLabel, string OccurredAtText, string Reference, string Notes, string SdcLedgerEntryIdText);
-public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string Reference)
+public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string IncomingChequeNumber, string Reference)
 {
-    public string DisplayText => $"{OccurredOnText} | {AmountText} | {Reference}";
+    public string DisplayText => $"{OccurredOnText} | {AmountText} | {IncomingChequeNumber} | {Reference}";
 }
-public sealed record SdcClientLedgerRow(Guid Id, string OccurredOnText, string EntryTypeLabel, string DirectionLabel, string AmountText, string RunningBalanceText, string Reference, string Notes, string SourceLedgerEntryIdText, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string PromoterName, string RightsHolderName);
+public sealed record SdcClientLedgerRow(Guid Id, string OccurredOnText, string EntryTypeLabel, string DirectionLabel, string AmountText, string RunningBalanceText, string Reference, string Notes, string SourceLedgerEntryIdText, string IncomingChequeNumber, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string PromoterName, string RightsHolderName);
 public sealed record PartyFileRoleRow(Guid Id, string PartyName, string OfficeFileReference, string RoleLabel, string CreatedOnText);

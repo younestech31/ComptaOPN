@@ -287,6 +287,7 @@
                                         <DataGridTextColumn Header="موزع" Binding="{Binding DistributedAmountText}" Width="85" />
                                         <DataGridTextColumn Header="محجوز" Binding="{Binding HeldAmountText}" Width="85" />
                                         <DataGridTextColumn Header="متاح" Binding="{Binding AvailableAmountText}" Width="85" />
+                                        <DataGridTextColumn Header="شيك القرض" Binding="{Binding IncomingChequeNumber}" Width="110" />
                                         <DataGridTextColumn Header="المرجع" Binding="{Binding Reference}" Width="*" />
                                         <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="70" />
                                     </DataGrid.Columns>
@@ -368,6 +369,7 @@
                                         <DataGridTextColumn Header="المبلغ" Binding="{Binding AmountText}" Width="90" />
                                         <DataGridTextColumn Header="الرصيد الجاري" Binding="{Binding RunningBalanceText}" Width="105" />
                                         <DataGridTextColumn Header="مرجع الملف/المستند" Binding="{Binding Reference}" Width="*" />
+                                        <DataGridTextColumn Header="شيك القرض المصدر" Binding="{Binding IncomingChequeNumber}" Width="120" />
                                         <DataGridTextColumn Header="ملف التوثيق" Binding="{Binding OfficeFileReference}" Width="100" />
                                         <DataGridTextColumn Header="المشروع" Binding="{Binding ProjectReference}" Width="100" />
                                         <DataGridTextColumn Header="العقار/الوحدة" Binding="{Binding PropertyUnitReference}" Width="110" />
