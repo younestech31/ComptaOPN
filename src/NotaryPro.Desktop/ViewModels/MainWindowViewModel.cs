@@ -71,6 +71,11 @@ public sealed class MainWindowViewModel : ObservableObject
     private DateTime? _clientCorrectionDate = DateTime.Today;
     private string _clientCorrectionReason = string.Empty;
     private string _clientLedgerSummaryText = "اختر زبوناً لعرض دفتره الفرعي.";
+    private string _holdAmountText = string.Empty;
+    private string _holdReason = string.Empty;
+    private Guid? _selectedHoldId;
+    private string _releaseAmountText = string.Empty;
+    private string _releaseReason = string.Empty;
     private Guid? _selectedClientOfficeFileId;
     private Guid? _selectedPromoterPartyId;
     private Guid? _selectedRightsHolderPartyId;
@@ -133,6 +138,8 @@ public sealed class MainWindowViewModel : ObservableObject
         AllocateClientReceiptCommand = new AsyncRelayCommand(AllocateClientReceiptAsync);
         RecordClientPaymentCommand = new AsyncRelayCommand(RecordClientPaymentAsync);
         CorrectClientLedgerEntryCommand = new AsyncRelayCommand(CorrectClientLedgerEntryAsync, CanCorrectClientLedgerEntry);
+        HoldSelectedSdcReceiptCommand = new AsyncRelayCommand(HoldSelectedSdcReceiptAsync);
+        ReleaseSelectedSdcHoldCommand = new AsyncRelayCommand(ReleaseSelectedSdcHoldAsync);
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
@@ -206,6 +213,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<SdcClientSourceRow> SdcClientSourceEntries { get; } = [];
     public ObservableCollection<SdcClientLedgerRow> SdcClientLedgerRows { get; } = [];
     public ObservableCollection<PartyFileRoleRow> PartyFileRoleRows { get; } = [];
+    public ObservableCollection<SdcAllocationHoldRow> SdcAllocationHoldRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -239,6 +247,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand CorrectClientLedgerEntryCommand { get; }
     public ICommand AddPartyFileRoleCommand { get; }
     public ICommand RefreshPartyFileRolesCommand { get; }
+    public ICommand HoldSelectedSdcReceiptCommand { get; }
+    public ICommand ReleaseSelectedSdcHoldCommand { get; }
 
     public string NewFileReference
     {
@@ -548,6 +558,12 @@ public sealed class MainWindowViewModel : ObservableObject
     public string ClientCorrectionAmountText { get => _clientCorrectionAmountText; set => SetProperty(ref _clientCorrectionAmountText, value); }
     public DateTime? ClientCorrectionDate { get => _clientCorrectionDate; set => SetProperty(ref _clientCorrectionDate, value); }
     public string ClientCorrectionReason { get => _clientCorrectionReason; set => SetProperty(ref _clientCorrectionReason, value); }
+
+    public string HoldAmountText { get => _holdAmountText; set => SetProperty(ref _holdAmountText, value); }
+    public string HoldReason { get => _holdReason; set => SetProperty(ref _holdReason, value); }
+    public Guid? SelectedHoldId { get => _selectedHoldId; set => SetProperty(ref _selectedHoldId, value); }
+    public string ReleaseAmountText { get => _releaseAmountText; set => SetProperty(ref _releaseAmountText, value); }
+    public string ReleaseReason { get => _releaseReason; set => SetProperty(ref _releaseReason, value); }
 
     public string ClientLedgerSummaryText
     {
