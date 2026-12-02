@@ -96,13 +96,19 @@ public sealed class SdcClientSubledgerService(
         DateOnly occurredOn,
         string? reference,
         string? notes,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? officeFileId = null,
+        Guid? promoterPartyId = null,
+        Guid? rightsHolderPartyId = null,
+        string? projectReference = null,
+        string? propertyUnitReference = null)
     {
         var accountId = await _repository.GetSdcAccountIdAsync(cancellationToken);
         var source = await _repository.GetSdcLedgerEntryAsync(sourceLedgerEntryId, cancellationToken)
             ?? throw new KeyNotFoundException($"SDC ledger entry '{sourceLedgerEntryId}' does not exist.");
         var entry = SdcClientLedgerEntry.CreatePayment(
-            partyId, accountId, source, amount, occurredOn, reference, notes, _clock.UtcNow);
+            partyId, accountId, source, amount, occurredOn, reference, notes, _clock.UtcNow,
+            officeFileId, promoterPartyId, rightsHolderPartyId, projectReference, propertyUnitReference);
         await _repository.AddClientLedgerEntryAsync(entry, cancellationToken);
         return entry;
     }
