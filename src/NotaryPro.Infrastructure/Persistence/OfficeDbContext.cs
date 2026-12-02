@@ -22,6 +22,8 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<TreasuryStatementLineRecord> TreasuryStatementLines => Set<TreasuryStatementLineRecord>();
     public DbSet<SdcClientLedgerEntryRecord> SdcClientLedgerEntries => Set<SdcClientLedgerEntryRecord>();
     public DbSet<SdcClientLedgerContextRecord> SdcClientLedgerContexts => Set<SdcClientLedgerContextRecord>();
+    public DbSet<SdcAllocationHoldRecord> SdcAllocationHolds => Set<SdcAllocationHoldRecord>();
+    public DbSet<SdcAllocationHoldReleaseRecord> SdcAllocationHoldReleases => Set<SdcAllocationHoldReleaseRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -338,6 +340,50 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.HasOne(context => context.RightsHolderParty).WithMany()
                 .HasForeignKey(context => context.RightsHolderPartyId).OnDelete(DeleteBehavior.Restrict);
         });
+
+        modelBuilder.Entity<SdcAllocationHoldRecord>(entity =>
+        {
+            entity.ToTable("sdc_allocation_holds", table =>
+            {
+                table.HasCheckConstraint("CK_sdc_allocation_holds_amount", "amount_centimes > 0");
+                table.HasCheckConstraint("CK_sdc_allocation_holds_reason", "length(trim(reason)) > 0");
+            });
+            entity.HasKey(hold => hold.Id);
+            entity.Property(hold => hold.Id).HasColumnName("id");
+            entity.Property(hold => hold.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(hold => hold.SourceLedgerEntryId).HasColumnName("source_ledger_entry_id").IsRequired();
+            entity.Property(hold => hold.AmountCentimes).HasColumnName("amount_centimes").IsRequired();
+            entity.Property(hold => hold.Reason).HasColumnName("reason").HasMaxLength(300).IsRequired();
+            entity.Property(hold => hold.CreatedAtUtcUnixMs).HasColumnName("created_at_utc_unix_ms").IsRequired();
+            entity.HasOne(hold => hold.TreasuryAccount).WithMany(account => account.AllocationHolds)
+                .HasForeignKey(hold => hold.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(hold => hold.SourceLedgerEntry).WithMany(source => source.AllocationHolds)
+                .HasForeignKey(hold => new { hold.SourceLedgerEntryId, hold.TreasuryAccountId })
+                .HasPrincipalKey(source => new { source.Id, source.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(hold => hold.Releases).WithOne(release => release.Hold)
+                .HasForeignKey(release => release.HoldId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(hold => hold.SourceLedgerEntryId).HasDatabaseName("IX_sdc_allocation_holds_source");
+        });
+
+        modelBuilder.Entity<SdcAllocationHoldReleaseRecord>(entity =>
+        {
+            entity.ToTable("sdc_allocation_hold_releases", table =>
+            {
+                table.HasCheckConstraint("CK_sdc_allocation_hold_releases_amount", "amount_centimes > 0");
+                table.HasCheckConstraint("CK_sdc_allocation_hold_releases_reason", "length(trim(reason)) > 0");
+            });
+            entity.HasKey(release => release.Id);
+            entity.Property(release => release.Id).HasColumnName("id");
+            entity.Property(release => release.HoldId).HasColumnName("hold_id").IsRequired();
+            entity.Property(release => release.AmountCentimes).HasColumnName("amount_centimes").IsRequired();
+            entity.Property(release => release.Reason).HasColumnName("reason").HasMaxLength(300).IsRequired();
+            entity.Property(release => release.ReleasedAtUtcUnixMs).HasColumnName("released_at_utc_unix_ms").IsRequired();
+            entity.HasOne(release => release.Hold).WithMany(hold => hold.Releases)
+                .HasForeignKey(release => release.HoldId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(release => new { release.HoldId, release.ReleasedAtUtcUnixMs })
+                .HasDatabaseName("IX_sdc_allocation_hold_releases_hold");
+        });
     }
 }
 
@@ -413,6 +459,7 @@ public sealed class TreasuryAccountRecord
     public ICollection<LedgerEntryRecord> LedgerEntries { get; set; } = new List<LedgerEntryRecord>();
     public ICollection<TreasuryStatementRecord> Statements { get; set; } = new List<TreasuryStatementRecord>();
     public ICollection<SdcClientLedgerEntryRecord> SdcClientLedgerEntries { get; set; } = new List<SdcClientLedgerEntryRecord>();
+    public ICollection<SdcAllocationHoldRecord> AllocationHolds { get; set; } = new List<SdcAllocationHoldRecord>();
 }
 
 public sealed class LedgerEntryRecord
@@ -431,6 +478,7 @@ public sealed class LedgerEntryRecord
     public long? PostedAtUtcUnixMs { get; set; }
     public ICollection<TreasuryStatementLineRecord> StatementLines { get; set; } = new List<TreasuryStatementLineRecord>();
     public ICollection<SdcClientLedgerEntryRecord> SdcClientLedgerEntries { get; set; } = new List<SdcClientLedgerEntryRecord>();
+    public ICollection<SdcAllocationHoldRecord> AllocationHolds { get; set; } = new List<SdcAllocationHoldRecord>();
 }
 
 public sealed class TreasuryStatementRecord
@@ -495,4 +543,28 @@ public sealed class SdcClientLedgerContextRecord
     public PartyRecord? RightsHolderParty { get; set; }
     public string? ProjectReference { get; set; }
     public string? PropertyUnitReference { get; set; }
+}
+
+
+public sealed class SdcAllocationHoldRecord
+{
+    public Guid Id { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public Guid SourceLedgerEntryId { get; set; }
+    public LedgerEntryRecord? SourceLedgerEntry { get; set; }
+    public long AmountCentimes { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public long CreatedAtUtcUnixMs { get; set; }
+    public ICollection<SdcAllocationHoldReleaseRecord> Releases { get; set; } = new List<SdcAllocationHoldReleaseRecord>();
+}
+
+public sealed class SdcAllocationHoldReleaseRecord
+{
+    public Guid Id { get; set; }
+    public Guid HoldId { get; set; }
+    public SdcAllocationHoldRecord? Hold { get; set; }
+    public long AmountCentimes { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public long ReleasedAtUtcUnixMs { get; set; }
 }
