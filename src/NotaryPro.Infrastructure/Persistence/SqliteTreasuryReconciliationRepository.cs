@@ -68,6 +68,19 @@ public sealed class SqliteTreasuryReconciliationRepository(
             return record is null ? null : FromRecord(record);
         }, cancellationToken);
 
+    public Task<IReadOnlyList<TreasuryStatement>> ListStatementsAsync(
+        Guid accountId,
+        CancellationToken cancellationToken = default) =>
+        _database.WithContextAsync<IReadOnlyList<TreasuryStatement>>(async (context, token) =>
+        {
+            var records = await context.TreasuryStatements.AsNoTracking()
+                .Where(item => item.TreasuryAccountId == accountId)
+                .OrderByDescending(item => item.PeriodEnd)
+                .ThenBy(item => item.Reference)
+                .ToListAsync(token);
+            return records.Select(FromRecord).ToArray();
+        }, cancellationToken);
+
     public Task AddStatementLineAsync(
         TreasuryStatementLine line,
         CancellationToken cancellationToken = default)
