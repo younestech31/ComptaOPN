@@ -37,8 +37,8 @@
             <StackPanel Margin="24">
                 <Border Background="#FFF2D9" BorderBrush="#E8C98D" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,18">
                     <StackPanel>
-                        <TextBlock Text="تنبيه مهم — وضع تجريبي فقط" FontWeight="Bold" Foreground="#7A4B00" FontSize="14" />
-                        <TextBlock Text="البيانات مؤقتة في الذاكرة وتُحذف عند إغلاق التطبيق. لا تُدخل بيانات زبائن أو ملفات حقيقية. التخزين المحلي المشفّر لم يُفعّل بعد."
+                        <TextBlock Text="تنبيه مهم — النسخة الأولية غير معتمدة محاسبياً" FontWeight="Bold" Foreground="#7A4B00" FontSize="14" />
+                        <TextBlock Text="تُحفظ البيانات في قاعدة محلية مشفّرة على هذا الجهاز. لم تُختبر بعد إجراءات النسخ الاحتياطي والاستعادة على جهاز مستهدف، ولا تمثل الحركات قيوداً محاسبية معتمدة. لا تُدخل بيانات المكتب الحقيقية قبل استكمال شروط الاستخدام الواقعي."
                                    Foreground="#7A4B00" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0" />
                     </StackPanel>
                 </Border>
@@ -81,7 +81,7 @@
                     <Border Grid.Column="0" Background="White" CornerRadius="10" Padding="18" Margin="0,0,8,0">
                         <StackPanel>
                             <TextBlock Text="الملفات" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
-                            <TextBlock Text="قائمة الملفات التجريبية والملفات التي تضيفها خلال الجلسة" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,12" />
+                            <TextBlock Text="قائمة الملفات المحفوظة في قاعدة البيانات المحلية" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,12" />
                             <TextBox Text="{Binding FileSearchText, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="ابحث بالمرجع أو عنوان الملف"
                                      Margin="0,8,0,10" />
@@ -113,8 +113,8 @@
 
                     <Border Grid.Column="1" Background="White" CornerRadius="10" Padding="18" Margin="8,0,0,0">
                         <StackPanel>
-                            <TextBlock Text="إضافة ملف تجريبي" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
-                            <TextBlock Text="أدخل بيانات افتراضية لاختبار الواجهة فقط" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,10" />
+                            <TextBlock Text="إضافة ملف" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                            <TextBlock Text="تُحفظ البيانات التي تدخلها في قاعدة البيانات المحلية" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,10" />
                             <TextBlock Text="مرجع الملف" FontSize="12" FontWeight="SemiBold" />
                             <TextBox Text="{Binding NewFileReference, UpdateSourceTrigger=PropertyChanged}" />
                             <TextBlock Text="عنوان مختصر" FontSize="12" FontWeight="SemiBold" />
@@ -193,7 +193,7 @@
                     <Border Grid.Column="0" Background="White" CornerRadius="10" Padding="18" Margin="0,0,8,0">
                         <StackPanel>
                             <TextBlock Text="أطراف الملفات" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
-                            <TextBlock Text="أسماء تجريبية مرتبطة بملفاتها وأدوارها" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,12" />
+                            <TextBlock Text="الأطراف المرتبطة بملفات المكتب وأدوارها" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,12" />
                             <DataGrid ItemsSource="{Binding Parties}" MinHeight="170" MaxHeight="240">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="مرجع الملف" Binding="{Binding OfficeFileReference}" Width="130" />
@@ -206,7 +206,7 @@
                     <Border Grid.Column="1" Background="White" CornerRadius="10" Padding="18" Margin="8,0,0,0">
                         <StackPanel>
                             <TextBlock Text="إضافة طرف إلى ملف" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
-                            <TextBlock Text="يُحفظ الاسم والدور فقط في هذا النموذج التجريبي" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,10" />
+                            <TextBlock Text="يُحفظ الاسم والدور فقط في هذه النسخة الأولية" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,10" />
                             <TextBlock Text="الملف المحدد" FontSize="12" FontWeight="SemiBold" />
                             <TextBlock Text="{Binding SelectedMovementFileId}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,4,0,8" />
                             <TextBlock Text="اسم الطرف" FontSize="12" FontWeight="SemiBold" />
