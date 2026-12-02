@@ -46,10 +46,17 @@ public sealed class IncomingLoanChequeTests
                 "SYN-LOAN-REF-001", "SYN-PROJECT-01", "SYN-UNIT-01",
                 "SYN-RECEIPT-REF-001", CancellationToken);
 
+            Assert.Equal(Money.Zero, await sdc.GetPostedBalanceAsync(CancellationToken));
             var received = await service.GetAsync(cheque.Id, CancellationToken);
             Assert.NotNull(received);
             Assert.Equal(IncomingLoanChequeStatus.Received, received.Status);
             Assert.Single(received.Events);
+
+            var fileRoles = await new SqlitePartyFileRoleRepository(database)
+                .ListByFileAsync(officeFile.Id, CancellationToken);
+            Assert.Contains(fileRoles, role => role.PartyId == bank.Id && role.Role == PartyFileRoleType.Bank);
+            Assert.Contains(fileRoles, role => role.PartyId == borrower.Id && role.Role == PartyFileRoleType.Client);
+            Assert.Contains(fileRoles, role => role.PartyId == promoter.Id && role.Role == PartyFileRoleType.Promoter);
 
             await service.RecordEventAsync(
                 cheque.Id, IncomingLoanChequeEventType.Deposited,
