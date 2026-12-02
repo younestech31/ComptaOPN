@@ -1183,6 +1183,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var sourceAvailability = await _clientSubledger.ListSdcSourceAvailabilityAsync();
         var allocationHolds = await _clientSubledger.ListAllocationHoldsAsync();
         var partyFileRoles = await _partyFileRoleService.ListAllAsync();
+        var incomingCheques = await _incomingLoanChequeService.ListAsync();
 
         Files.Clear();
         foreach (var file in files)
@@ -1308,6 +1309,49 @@ public sealed class MainWindowViewModel : ObservableObject
             || SdcClientSourceEntries.All(entry => entry.Id != SelectedClientSourceLedgerEntryId))
             SelectedClientSourceLedgerEntryId = SdcClientSourceEntries.FirstOrDefault()?.Id;
 
+        IncomingChequeSdcReceipts.Clear();
+        foreach (var availability in sourceAvailability.Where(item => item.Source.Direction == LedgerDirection.Receipt))
+        {
+            IncomingChequeSdcReceipts.Add(new IncomingChequeSdcReceiptRow(
+                availability.Source.Id,
+                availability.Source.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                availability.Source.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                availability.Source.Reference ?? "—"));
+        }
+        if (SelectedChequeSdcEntryId is null
+            || IncomingChequeSdcReceipts.All(item => item.Id != SelectedChequeSdcEntryId))
+            SelectedChequeSdcEntryId = IncomingChequeSdcReceipts.FirstOrDefault()?.Id;
+
+        IncomingLoanChequeRows.Clear();
+        foreach (var snapshot in incomingCheques)
+        {
+            var cheque = snapshot.Cheque;
+            var bankName = clientParties.FirstOrDefault(party => party.Id == cheque.BankPartyId)?.DisplayName ?? "بنك غير معروف";
+            var borrowerName = clientParties.FirstOrDefault(party => party.Id == cheque.BorrowerPartyId)?.DisplayName ?? "مقترض غير معروف";
+            var promoterName = cheque.PromoterPartyId is Guid promoterId
+                ? clientParties.FirstOrDefault(party => party.Id == promoterId)?.DisplayName ?? "—"
+                : "—";
+            var fileReference = files.FirstOrDefault(file => file.Id == cheque.OfficeFileId)?.Reference ?? "ملف غير موجود";
+            IncomingLoanChequeRows.Add(new IncomingLoanChequeRow(
+                cheque.Id,
+                cheque.ChequeNumber,
+                bankName,
+                cheque.ChequeDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                cheque.ApprovedLoanAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                cheque.ReleasedLoanAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                cheque.ChequeAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                borrowerName,
+                fileReference,
+                promoterName,
+                cheque.LoanReference,
+                cheque.ProjectReference ?? "—",
+                cheque.PropertyUnitReference ?? "—",
+                GetIncomingChequeStatusLabel(snapshot.Status)));
+        }
+        if (SelectedIncomingChequeId is null
+            || IncomingLoanChequeRows.All(item => item.Id != SelectedIncomingChequeId))
+            SelectedIncomingChequeId = IncomingLoanChequeRows.FirstOrDefault()?.Id;
+
         if (SelectedClientOfficeFileId is null || Files.All(file => file.Id != SelectedClientOfficeFileId))
             SelectedClientOfficeFileId = Files.FirstOrDefault()?.Id;
         if (SelectedRolePartyId is null || SdcClients.All(party => party.Id != SelectedRolePartyId))
@@ -1351,6 +1395,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _filesView.Refresh();
         await RefreshTreasuryReconciliationAsync();
         await RefreshClientSubledgerAsync();
+        await RefreshSelectedIncomingChequeAsync();
     }
 
     private async Task CreateTreasuryStatementAsync()
@@ -1617,6 +1662,125 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private async Task RegisterIncomingLoanChequeAsync()
+    {
+        try
+        {
+            if (SelectedChequeBankPartyId is not Guid bankId
+                || SelectedChequeBorrowerPartyId is not Guid borrowerId
+                || SelectedChequeOfficeFileId is not Guid officeFileId
+                || IncomingChequeDate is null
+                || !MoneyInputParser.TryParsePositiveDinars(ApprovedLoanAmountText, out var approvedAmount)
+                || !MoneyInputParser.TryParsePositiveDinars(ReleasedLoanAmountText, out var releasedAmount)
+                || !MoneyInputParser.TryParsePositiveDinars(IncomingChequeAmountText, out var chequeAmount))
+            {
+                StatusMessage = "أدخل البنك ورقم الشيك والمقترض والملف والتاريخ والمبالغ الثلاثة بصورة صحيحة.";
+                return;
+            }
+
+            await _incomingLoanChequeService.RegisterAsync(
+                bankId, IncomingChequeNumber, DateOnly.FromDateTime(IncomingChequeDate.Value),
+                Money.FromDinars(approvedAmount), Money.FromDinars(releasedAmount), Money.FromDinars(chequeAmount),
+                borrowerId, officeFileId, SelectedChequePromoterPartyId,
+                IncomingLoanReference, IncomingChequeProjectReference, IncomingChequePropertyReference,
+                IncomingChequeReceiptReference);
+            IncomingChequeNumber = string.Empty;
+            ApprovedLoanAmountText = string.Empty;
+            ReleasedLoanAmountText = string.Empty;
+            IncomingChequeAmountText = string.Empty;
+            IncomingLoanReference = string.Empty;
+            IncomingChequeReceiptReference = string.Empty;
+            await RefreshAsync();
+            StatusMessage = "تم تسجيل الشيك الوارد بحالة «مستلم»؛ لم يُضف أي مبلغ إلى رصيد SDC.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل الشيك الوارد: {exception.Message}";
+        }
+    }
+
+    private async Task RecordIncomingChequeEventAsync(IncomingLoanChequeEventType eventType)
+    {
+        try
+        {
+            if (SelectedIncomingChequeId is not Guid chequeId)
+            {
+                StatusMessage = "اختر شيك قرض وارداً أولاً.";
+                return;
+            }
+            if (eventType == IncomingLoanChequeEventType.Collected && SelectedChequeSdcEntryId is null)
+            {
+                StatusMessage = "لا يمكن تأكيد التحصيل دون اختيار حركة قبض SDC مرحلة.";
+                return;
+            }
+
+            await _incomingLoanChequeService.RecordEventAsync(
+                chequeId,
+                eventType,
+                ChequeEventReference,
+                ChequeEventReason,
+                eventType == IncomingLoanChequeEventType.Collected ? SelectedChequeSdcEntryId : null);
+            ChequeEventReference = string.Empty;
+            ChequeEventReason = string.Empty;
+            await RefreshAsync();
+            StatusMessage = eventType == IncomingLoanChequeEventType.Collected
+                ? "تم تأكيد التحصيل وربط الشيك بقبض SDC مرحّل مطابق القيمة."
+                : $"تم تسجيل حدث الشيك: {GetIncomingChequeEventLabel(eventType)}.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تحديث حالة الشيك: {exception.Message}";
+        }
+    }
+
+    private async Task RefreshSelectedIncomingChequeAsync()
+    {
+        IncomingChequeEventRows.Clear();
+        if (SelectedIncomingChequeId is not Guid chequeId)
+            return;
+
+        var snapshot = await _incomingLoanChequeService.GetAsync(chequeId);
+        if (snapshot is null)
+            return;
+
+        foreach (var chequeEvent in snapshot.Events.OrderBy(item => item.Sequence))
+        {
+            IncomingChequeEventRows.Add(new IncomingLoanChequeEventRow(
+                chequeEvent.Sequence,
+                GetIncomingChequeEventLabel(chequeEvent.EventType),
+                chequeEvent.OccurredAtUtc.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture),
+                chequeEvent.Reference ?? "—",
+                chequeEvent.Notes ?? "—",
+                chequeEvent.SdcLedgerEntryId?.ToString("D") ?? "—"));
+        }
+    }
+
+    private static string GetIncomingChequeStatusLabel(IncomingLoanChequeStatus status) =>
+        status switch
+        {
+            IncomingLoanChequeStatus.Received => "مستلم",
+            IncomingLoanChequeStatus.Deposited => "مودع",
+            IncomingLoanChequeStatus.PendingCollection => "قيد التحصيل",
+            IncomingLoanChequeStatus.Collected => "محصل",
+            IncomingLoanChequeStatus.Returned => "مرتجع",
+            IncomingLoanChequeStatus.Rejected => "مرفوض",
+            IncomingLoanChequeStatus.Cancelled => "ملغى",
+            _ => "غير معروف"
+        };
+
+    private static string GetIncomingChequeEventLabel(IncomingLoanChequeEventType eventType) =>
+        eventType switch
+        {
+            IncomingLoanChequeEventType.Received => "استلام",
+            IncomingLoanChequeEventType.Deposited => "إيداع",
+            IncomingLoanChequeEventType.PendingCollection => "قيد التحصيل",
+            IncomingLoanChequeEventType.Collected => "تحصيل",
+            IncomingLoanChequeEventType.Returned => "إرجاع",
+            IncomingLoanChequeEventType.Rejected => "رفض",
+            IncomingLoanChequeEventType.Cancelled => "إلغاء",
+            _ => "غير معروف"
+        };
+
     private async Task AddPartyFileRoleAsync()
     {
         try
@@ -1676,5 +1840,8 @@ public sealed record TreasuryMatchCandidateRow(Guid Id, string OccurredOnText, s
 public sealed record SdcClientRow(Guid Id, string DisplayName, string PartyTypeLabel);
 public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string DistributedAmountText, string HeldAmountText, string AvailableAmountText, string Reference, string StatusLabel);
 public sealed record SdcAllocationHoldRow(Guid Id, string SourceReference, string AmountText, string ReleasedAmountText, string RemainingAmountText, string Reason, string CreatedOnText, string StatusLabel);
+public sealed record IncomingLoanChequeRow(Guid Id, string ChequeNumber, string BankName, string ChequeDateText, string ApprovedAmountText, string ReleasedAmountText, string ChequeAmountText, string BorrowerName, string OfficeFileReference, string PromoterName, string LoanReference, string ProjectReference, string PropertyUnitReference, string StatusLabel);
+public sealed record IncomingLoanChequeEventRow(int Sequence, string EventTypeLabel, string OccurredAtText, string Reference, string Notes, string SdcLedgerEntryIdText);
+public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string Reference);
 public sealed record SdcClientLedgerRow(Guid Id, string OccurredOnText, string EntryTypeLabel, string DirectionLabel, string AmountText, string RunningBalanceText, string Reference, string Notes, string SourceLedgerEntryIdText, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string PromoterName, string RightsHolderName);
 public sealed record PartyFileRoleRow(Guid Id, string PartyName, string OfficeFileReference, string RoleLabel, string CreatedOnText);
