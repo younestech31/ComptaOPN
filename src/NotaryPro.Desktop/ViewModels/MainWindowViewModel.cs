@@ -57,6 +57,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _sdcBalanceText = "0.00";
     private readonly ITreasuryReconciliationService _reconciliation;
     private readonly ISdcClientSubledgerService _clientSubledger;
+    private readonly IPartyFileRoleService _partyFileRoleService;
     private string _newClientName = string.Empty;
     private PartyType _selectedClientType = PartyType.Individual;
     private Guid? _selectedClientId;
@@ -70,6 +71,14 @@ public sealed class MainWindowViewModel : ObservableObject
     private DateTime? _clientCorrectionDate = DateTime.Today;
     private string _clientCorrectionReason = string.Empty;
     private string _clientLedgerSummaryText = "اختر زبوناً لعرض دفتره الفرعي.";
+    private Guid? _selectedClientOfficeFileId;
+    private Guid? _selectedPromoterPartyId;
+    private Guid? _selectedRightsHolderPartyId;
+    private string _clientProjectReference = string.Empty;
+    private string _clientPropertyUnitReference = string.Empty;
+    private Guid? _selectedRolePartyId;
+    private Guid? _selectedRoleOfficeFileId;
+    private PartyFileRoleType _selectedPartyFileRole = PartyFileRoleType.Client;
     private TreasuryAccountCode _selectedReconciliationAccount = TreasuryAccountCode.OPN;
     private string _statementReference = string.Empty;
     private DateTime? _statementPeriodStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
@@ -92,7 +101,8 @@ public sealed class MainWindowViewModel : ObservableObject
         IOpnLedgerService opnLedger,
         ISdcLedgerService sdcLedger,
         ITreasuryReconciliationService reconciliation,
-        ISdcClientSubledgerService clientSubledger)
+        ISdcClientSubledgerService clientSubledger,
+        IPartyFileRoleService partyFileRoleService)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
@@ -100,6 +110,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _sdcLedger = sdcLedger ?? throw new ArgumentNullException(nameof(sdcLedger));
         _reconciliation = reconciliation ?? throw new ArgumentNullException(nameof(reconciliation));
         _clientSubledger = clientSubledger ?? throw new ArgumentNullException(nameof(clientSubledger));
+        _partyFileRoleService = partyFileRoleService ?? throw new ArgumentNullException(nameof(partyFileRoleService));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -122,6 +133,8 @@ public sealed class MainWindowViewModel : ObservableObject
         AllocateClientReceiptCommand = new AsyncRelayCommand(AllocateClientReceiptAsync);
         RecordClientPaymentCommand = new AsyncRelayCommand(RecordClientPaymentAsync);
         CorrectClientLedgerEntryCommand = new AsyncRelayCommand(CorrectClientLedgerEntryAsync, CanCorrectClientLedgerEntry);
+        AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
+        RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
         _filesView.Filter = FilterFile;
 
@@ -167,6 +180,18 @@ public sealed class MainWindowViewModel : ObservableObject
             new ChoiceItem<PartyType>(PartyType.Individual, "شخص طبيعي"),
             new ChoiceItem<PartyType>(PartyType.Organization, "شخص معنوي")
         ];
+
+        PartyFileRoleOptions =
+        [
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Client, "زبون"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Depositor, "مودع"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.RightsHolder, "صاحب حق"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Beneficiary, "مستفيد"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Promoter, "مرقٍ عقاري"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Bank, "بنك"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.TaxCollector, "قباضة الضرائب"),
+            new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Other, "آخر")
+        ];
     }
 
     public ObservableCollection<OfficeFileRow> Files { get; } = [];
@@ -180,6 +205,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<SdcClientRow> SdcClients { get; } = [];
     public ObservableCollection<SdcClientSourceRow> SdcClientSourceEntries { get; } = [];
     public ObservableCollection<SdcClientLedgerRow> SdcClientLedgerRows { get; } = [];
+    public ObservableCollection<PartyFileRoleRow> PartyFileRoleRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -188,6 +214,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public IReadOnlyList<ChoiceItem<OfficePartyRole>> PartyRoleOptions { get; }
     public IReadOnlyList<ChoiceItem<LedgerDirection>> OpnDirectionOptions { get; }
     public IReadOnlyList<ChoiceItem<PartyType>> ClientTypeOptions { get; }
+    public IReadOnlyList<ChoiceItem<PartyFileRoleType>> PartyFileRoleOptions { get; }
 
     public ICommand CreateFileCommand { get; }
     public ICommand RegisterMovementCommand { get; }
@@ -210,6 +237,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand AllocateClientReceiptCommand { get; }
     public ICommand RecordClientPaymentCommand { get; }
     public ICommand CorrectClientLedgerEntryCommand { get; }
+    public ICommand AddPartyFileRoleCommand { get; }
+    public ICommand RefreshPartyFileRolesCommand { get; }
 
     public string NewFileReference
     {
@@ -525,6 +554,15 @@ public sealed class MainWindowViewModel : ObservableObject
         get => _clientLedgerSummaryText;
         private set => SetProperty(ref _clientLedgerSummaryText, value);
     }
+
+    public Guid? SelectedClientOfficeFileId { get => _selectedClientOfficeFileId; set => SetProperty(ref _selectedClientOfficeFileId, value); }
+    public Guid? SelectedPromoterPartyId { get => _selectedPromoterPartyId; set => SetProperty(ref _selectedPromoterPartyId, value); }
+    public Guid? SelectedRightsHolderPartyId { get => _selectedRightsHolderPartyId; set => SetProperty(ref _selectedRightsHolderPartyId, value); }
+    public string ClientProjectReference { get => _clientProjectReference; set => SetProperty(ref _clientProjectReference, value); }
+    public string ClientPropertyUnitReference { get => _clientPropertyUnitReference; set => SetProperty(ref _clientPropertyUnitReference, value); }
+    public Guid? SelectedRolePartyId { get => _selectedRolePartyId; set => SetProperty(ref _selectedRolePartyId, value); }
+    public Guid? SelectedRoleOfficeFileId { get => _selectedRoleOfficeFileId; set => SetProperty(ref _selectedRoleOfficeFileId, value); }
+    public PartyFileRoleType SelectedPartyFileRole { get => _selectedPartyFileRole; set => SetProperty(ref _selectedPartyFileRole, value); }
 
     public string StatusMessage
     {
