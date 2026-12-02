@@ -41,6 +41,12 @@ public sealed class SqliteTreasuryReconciliationTests
                 Money.FromDinars(13500m),
                 CancellationToken);
 
+            var opnStatements = await reconciliation.ListStatementsAsync(TreasuryAccountCode.OPN, CancellationToken);
+            var sdcStatements = await reconciliation.ListStatementsAsync(TreasuryAccountCode.SDC, CancellationToken);
+            Assert.Single(opnStatements);
+            Assert.Empty(sdcStatements);
+            Assert.Equal(statement.Id, opnStatements[0].Id);
+
             var lineReceipt1 = await reconciliation.AddStatementLineAsync(
                 statement.Id, LedgerDirection.Receipt, Money.FromDinars(2000m),
                 new DateOnly(2026, 12, 2), "SYN-BANK-001", "Synthetic receipt 1", CancellationToken);
