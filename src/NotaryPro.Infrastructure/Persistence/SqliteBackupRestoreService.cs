@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public static class SqliteBackupRestoreService
 {
-    private const int MaximumSupportedSchemaVersion = 1;
+    private const int SupportedSchemaVersion = 1;
 
     public static async Task<EncryptedDatabaseRestoreInfo> RestoreEncryptedBackupAsync(
         string backupPath,
@@ -51,14 +51,14 @@ public static class SqliteBackupRestoreService
             {
                 using var source = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabaseReadOnly(
                     fullBackupPath, passphrase);
-                VerifyEncryptedDatabase(source, MaximumSupportedSchemaVersion);
+                VerifyEncryptedDatabase(source);
 
                 using var destination = SqlCipherRuntimeGuard.CreateNewEncryptedDatabase(
                     temporaryPath, passphrase);
                 SetJournalMode(destination, "DELETE");
                 source.BackupDatabase(destination);
                 SetJournalMode(destination, "DELETE");
-                VerifyEncryptedDatabase(destination, MaximumSupportedSchemaVersion);
+                VerifyEncryptedDatabase(destination);
             }, CancellationToken.None).ConfigureAwait(false);
 
             CleanupSidecars(temporaryPath);
@@ -119,7 +119,7 @@ public static class SqliteBackupRestoreService
         }
     }
 
-    private static void VerifyEncryptedDatabase(SqliteConnection connection, int maximumSchemaVersion)
+    private static void VerifyEncryptedDatabase(SqliteConnection connection)
     {
         var cipher = ExecuteScalarString(connection, "PRAGMA cipher;");
         if (!string.Equals(cipher, "sqlcipher", StringComparison.OrdinalIgnoreCase))
@@ -135,11 +135,29 @@ public static class SqliteBackupRestoreService
                 System.Globalization.NumberStyles.Integer,
                 System.Globalization.CultureInfo.InvariantCulture,
                 out var schemaVersion)
-            || schemaVersion < 0
-            || schemaVersion > maximumSchemaVersion)
+            || schemaVersion != SupportedSchemaVersion)
         {
             throw new InvalidDataException(
-                $"The backup schema version '{schemaVersionText}' is not supported by this application.");
+                $"The backup schema version '{schemaVersionText}' is not the required application schema version {SupportedSchemaVersion}.");
+        }
+
+        // Do not allow an unrelated encrypted SQLite file (including an empty
+        // database with user_version=0) to replace an application database.
+        var requiredTableCount = Convert.ToInt32(
+            ExecuteScalarString(
+                connection,
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('office_files', 'cash_movements', 'office_parties');"),
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        if (requiredTableCount != 3)
+            throw new InvalidDataException("The encrypted file does not contain the required ComptaOPN tables.");
+
+        using (var foreignKeyCommand = connection.CreateCommand())
+        {
+            foreignKeyCommand.CommandText = "PRAGMA foreign_key_check;";
+            using var foreignKeyReader = foreignKeyCommand.ExecuteReader();
+            if (foreignKeyReader.Read())
+                throw new InvalidDataException("The encrypted database contains a foreign-key integrity violation.");
         }
 
         using var command = connection.CreateCommand();

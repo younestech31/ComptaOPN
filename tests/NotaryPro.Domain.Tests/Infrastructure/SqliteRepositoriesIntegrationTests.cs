@@ -297,6 +297,19 @@ public sealed class SqliteRepositoriesIntegrationTests
                 Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(destinationPath))));
 
             // A different key on the existing destination must never cause replacement.
+            // An unrelated encrypted SQLite database is not a valid ComptaOPN backup.
+            var invalidBackupPath = Path.Combine(directory, "unrelated-encrypted.db");
+            using (SqlCipherRuntimeGuard.CreateNewEncryptedDatabase(invalidBackupPath, key))
+            {
+            }
+
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
+                    invalidBackupPath, destinationPath, key, CancellationToken));
+            Assert.Equal(
+                previousDatabaseHash,
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(destinationPath))));
+
             var differentKeyDestinationPath = Path.Combine(directory, "different-key-destination.db");
             using (var differentKeyDatabase = new SqliteOfficeDatabase(
                        differentKeyDestinationPath, "Different-Synthetic-Existing-Key-2026"))
