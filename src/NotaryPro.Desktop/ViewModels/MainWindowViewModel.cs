@@ -56,6 +56,20 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _sdcEvidenceReference = string.Empty;
     private string _sdcBalanceText = "0.00";
     private readonly ITreasuryReconciliationService _reconciliation;
+    private readonly ISdcClientSubledgerService _clientSubledger;
+    private string _newClientName = string.Empty;
+    private PartyType _selectedClientType = PartyType.Individual;
+    private Guid? _selectedClientId;
+    private Guid? _selectedClientSourceLedgerEntryId;
+    private Guid? _selectedClientLedgerEntryId;
+    private string _clientAmountText = string.Empty;
+    private DateTime? _clientEventDate = DateTime.Today;
+    private string _clientReference = string.Empty;
+    private string _clientNotes = string.Empty;
+    private string _clientCorrectionAmountText = string.Empty;
+    private DateTime? _clientCorrectionDate = DateTime.Today;
+    private string _clientCorrectionReason = string.Empty;
+    private string _clientLedgerSummaryText = "اختر زبوناً لعرض دفتره الفرعي.";
     private TreasuryAccountCode _selectedReconciliationAccount = TreasuryAccountCode.OPN;
     private string _statementReference = string.Empty;
     private DateTime? _statementPeriodStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
@@ -77,13 +91,15 @@ public sealed class MainWindowViewModel : ObservableObject
         IOfficePartyService partyService,
         IOpnLedgerService opnLedger,
         ISdcLedgerService sdcLedger,
-        ITreasuryReconciliationService reconciliation)
+        ITreasuryReconciliationService reconciliation,
+        ISdcClientSubledgerService clientSubledger)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
         _opnLedger = opnLedger ?? throw new ArgumentNullException(nameof(opnLedger));
         _sdcLedger = sdcLedger ?? throw new ArgumentNullException(nameof(sdcLedger));
         _reconciliation = reconciliation ?? throw new ArgumentNullException(nameof(reconciliation));
+        _clientSubledger = clientSubledger ?? throw new ArgumentNullException(nameof(clientSubledger));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -101,6 +117,11 @@ public sealed class MainWindowViewModel : ObservableObject
         RefreshTreasuryReconciliationCommand = new AsyncRelayCommand(RefreshTreasuryReconciliationAsync);
         AddTreasuryStatementLineCommand = new AsyncRelayCommand(AddTreasuryStatementLineAsync);
         MatchTreasuryStatementLineCommand = new AsyncRelayCommand(MatchTreasuryStatementLineAsync, CanMatchTreasuryStatementLine);
+        CreateClientCommand = new AsyncRelayCommand(CreateClientAsync);
+        RefreshClientSubledgerCommand = new AsyncRelayCommand(RefreshAsync);
+        AllocateClientReceiptCommand = new AsyncRelayCommand(AllocateClientReceiptAsync);
+        RecordClientPaymentCommand = new AsyncRelayCommand(RecordClientPaymentAsync);
+        CorrectClientLedgerEntryCommand = new AsyncRelayCommand(CorrectClientLedgerEntryAsync, CanCorrectClientLedgerEntry);
         _filesView = new ListCollectionView(Files);
         _filesView.Filter = FilterFile;
 
@@ -140,6 +161,12 @@ public sealed class MainWindowViewModel : ObservableObject
             new ChoiceItem<LedgerDirection>(LedgerDirection.Receipt, "قبض"),
             new ChoiceItem<LedgerDirection>(LedgerDirection.Disbursement, "دفع")
         ];
+
+        ClientTypeOptions =
+        [
+            new ChoiceItem<PartyType>(PartyType.Individual, "شخص طبيعي"),
+            new ChoiceItem<PartyType>(PartyType.Organization, "شخص معنوي")
+        ];
     }
 
     public ObservableCollection<OfficeFileRow> Files { get; } = [];
@@ -150,6 +177,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<TreasuryStatementRow> TreasuryStatements { get; } = [];
     public ObservableCollection<TreasuryStatementLineRow> TreasuryStatementLines { get; } = [];
     public ObservableCollection<TreasuryMatchCandidateRow> TreasuryMatchCandidates { get; } = [];
+    public ObservableCollection<SdcClientRow> SdcClients { get; } = [];
+    public ObservableCollection<SdcClientSourceRow> SdcClientSourceEntries { get; } = [];
+    public ObservableCollection<SdcClientLedgerRow> SdcClientLedgerRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -157,6 +187,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public IReadOnlyList<ChoiceItem<FundPool>> FundPoolOptions { get; }
     public IReadOnlyList<ChoiceItem<OfficePartyRole>> PartyRoleOptions { get; }
     public IReadOnlyList<ChoiceItem<LedgerDirection>> OpnDirectionOptions { get; }
+    public IReadOnlyList<ChoiceItem<PartyType>> ClientTypeOptions { get; }
 
     public ICommand CreateFileCommand { get; }
     public ICommand RegisterMovementCommand { get; }
@@ -174,6 +205,11 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand RefreshTreasuryReconciliationCommand { get; }
     public ICommand AddTreasuryStatementLineCommand { get; }
     public ICommand MatchTreasuryStatementLineCommand { get; }
+    public ICommand CreateClientCommand { get; }
+    public ICommand RefreshClientSubledgerCommand { get; }
+    public ICommand AllocateClientReceiptCommand { get; }
+    public ICommand RecordClientPaymentCommand { get; }
+    public ICommand CorrectClientLedgerEntryCommand { get; }
 
     public string NewFileReference
     {
@@ -449,6 +485,45 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         get => _partyFullName;
         set => SetProperty(ref _partyFullName, value);
+    }
+
+    public string NewClientName { get => _newClientName; set => SetProperty(ref _newClientName, value); }
+    public PartyType SelectedClientType { get => _selectedClientType; set => SetProperty(ref _selectedClientType, value); }
+
+    public Guid? SelectedClientId
+    {
+        get => _selectedClientId;
+        set => SetProperty(ref _selectedClientId, value);
+    }
+
+    public Guid? SelectedClientSourceLedgerEntryId
+    {
+        get => _selectedClientSourceLedgerEntryId;
+        set => SetProperty(ref _selectedClientSourceLedgerEntryId, value);
+    }
+
+    public Guid? SelectedClientLedgerEntryId
+    {
+        get => _selectedClientLedgerEntryId;
+        set
+        {
+            if (SetProperty(ref _selectedClientLedgerEntryId, value))
+                (CorrectClientLedgerEntryCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+        }
+    }
+
+    public string ClientAmountText { get => _clientAmountText; set => SetProperty(ref _clientAmountText, value); }
+    public DateTime? ClientEventDate { get => _clientEventDate; set => SetProperty(ref _clientEventDate, value); }
+    public string ClientReference { get => _clientReference; set => SetProperty(ref _clientReference, value); }
+    public string ClientNotes { get => _clientNotes; set => SetProperty(ref _clientNotes, value); }
+    public string ClientCorrectionAmountText { get => _clientCorrectionAmountText; set => SetProperty(ref _clientCorrectionAmountText, value); }
+    public DateTime? ClientCorrectionDate { get => _clientCorrectionDate; set => SetProperty(ref _clientCorrectionDate, value); }
+    public string ClientCorrectionReason { get => _clientCorrectionReason; set => SetProperty(ref _clientCorrectionReason, value); }
+
+    public string ClientLedgerSummaryText
+    {
+        get => _clientLedgerSummaryText;
+        private set => SetProperty(ref _clientLedgerSummaryText, value);
     }
 
     public string StatusMessage
@@ -814,6 +889,153 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private async Task CreateClientAsync()
+    {
+        try
+        {
+            var client = await _clientSubledger.CreateClientAsync(
+                NewClientName, SelectedClientType, null);
+            NewClientName = string.Empty;
+            await RefreshAsync();
+            SelectedClientId = client.Id;
+            await RefreshClientSubledgerAsync();
+            StatusMessage = $"تم إنشاء سجل الزبون: {client.DisplayName}.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر إنشاء سجل الزبون: {exception.Message}";
+        }
+    }
+
+    private async Task AllocateClientReceiptAsync()
+    {
+        try
+        {
+            if (SelectedClientId is not Guid clientId
+                || SelectedClientSourceLedgerEntryId is not Guid sourceId
+                || ClientEventDate is null
+                || !MoneyInputParser.TryParsePositiveDinars(ClientAmountText, out var amount))
+            {
+                StatusMessage = "اختر الزبون وحركة SDC المرحلة، وحدد التاريخ وأدخل مبلغاً موجباً.";
+                return;
+            }
+
+            await _clientSubledger.AllocateReceiptAsync(
+                clientId, sourceId, Money.FromDinars(amount),
+                DateOnly.FromDateTime(ClientEventDate.Value), ClientReference, ClientNotes);
+            ClientAmountText = string.Empty;
+            ClientReference = string.Empty;
+            ClientNotes = string.Empty;
+            await RefreshAsync();
+            StatusMessage = "تم تخصيص جزء من مقبوض SDC للزبون. بقي غير المخصص ظاهراً في الملخص.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تخصيص المقبوض للزبون: {exception.Message}";
+        }
+    }
+
+    private async Task RecordClientPaymentAsync()
+    {
+        try
+        {
+            if (SelectedClientId is not Guid clientId
+                || SelectedClientSourceLedgerEntryId is not Guid sourceId
+                || ClientEventDate is null
+                || !MoneyInputParser.TryParsePositiveDinars(ClientAmountText, out var amount))
+            {
+                StatusMessage = "اختر الزبون وحركة دفع SDC المرحلة، وحدد التاريخ وأدخل مبلغاً موجباً.";
+                return;
+            }
+
+            await _clientSubledger.RecordPaymentAsync(
+                clientId, sourceId, Money.FromDinars(amount),
+                DateOnly.FromDateTime(ClientEventDate.Value), ClientReference, ClientNotes);
+            ClientAmountText = string.Empty;
+            ClientReference = string.Empty;
+            ClientNotes = string.Empty;
+            await RefreshAsync();
+            StatusMessage = "تم تسجيل المدفوع للزبون وربطه بحركة SDC المرحلة.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل المدفوع للزبون: {exception.Message}";
+        }
+    }
+
+    private bool CanCorrectClientLedgerEntry() =>
+        SelectedClientLedgerEntryId is Guid id
+        && SdcClientLedgerRows.Any(row => row.Id == id && row.EntryTypeLabel != "تصحيح");
+
+    private async Task CorrectClientLedgerEntryAsync()
+    {
+        try
+        {
+            if (SelectedClientLedgerEntryId is not Guid originalId
+                || ClientCorrectionDate is null
+                || !MoneyInputParser.TryParsePositiveDinars(ClientCorrectionAmountText, out var amount)
+                || string.IsNullOrWhiteSpace(ClientCorrectionReason))
+            {
+                StatusMessage = "اختر حركة أصلية، وأدخل مبلغ التصحيح وسببه وتاريخه.";
+                return;
+            }
+
+            await _clientSubledger.CorrectEntryAsync(
+                originalId, Money.FromDinars(amount),
+                DateOnly.FromDateTime(ClientCorrectionDate.Value), ClientCorrectionReason);
+            ClientCorrectionAmountText = string.Empty;
+            ClientCorrectionReason = string.Empty;
+            await RefreshAsync();
+            StatusMessage = "سُجل التصحيح كحدث عكسي مرتبط بالأصل؛ لم يُحذف أو يُعدل السجل السابق.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل التصحيح: {exception.Message}";
+        }
+    }
+
+    private async Task RefreshClientSubledgerAsync()
+    {
+        var totals = await _clientSubledger.GetDistributionTotalsAsync();
+        ClientLedgerSummaryText =
+            $"مقبوض SDC المرحّل: {totals.PostedReceipts.ToDinars():N2} دج | موزع: {totals.DistributedReceipts.ToDinars():N2} دج | غير موزع: {totals.UnallocatedReceipts.ToDinars():N2} دج\n" +
+            $"مدفوع SDC المرحّل: {totals.PostedDisbursements.ToDinars():N2} دج | موزع: {totals.DistributedDisbursements.ToDinars():N2} دج | غير موزع: {totals.UnallocatedDisbursements.ToDinars():N2} دج\n" +
+            $"مجموع أرصدة دفاتر الزبائن: {totals.TotalClientBalances.ToDinars():N2} دج";
+
+        SdcClientLedgerRows.Clear();
+        if (SelectedClientId is not Guid clientId)
+        {
+            ClientLedgerSummaryText += "\nاختر زبوناً لعرض دفتره الزمني.";
+            SelectedClientLedgerEntryId = null;
+            return;
+        }
+
+        var lines = await _clientSubledger.GetClientLedgerAsync(clientId);
+        foreach (var line in lines)
+        {
+            SdcClientLedgerRows.Add(new SdcClientLedgerRow(
+                line.Entry.Id,
+                line.Entry.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                line.Entry.EntryType switch
+                {
+                    SdcClientLedgerEntryType.Allocation => "تخصيص قبض",
+                    SdcClientLedgerEntryType.Payment => "دفع",
+                    SdcClientLedgerEntryType.Correction => "تصحيح",
+                    _ => "غير معروف"
+                },
+                line.Entry.Direction == LedgerDirection.Receipt ? "دائن" : "مدين",
+                line.Entry.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                line.RunningBalance.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                line.Entry.Reference ?? "—",
+                line.Entry.Notes ?? "—",
+                line.Entry.SourceLedgerEntryId.ToString("D")));
+        }
+
+        if (SelectedClientLedgerEntryId is null
+            || SdcClientLedgerRows.All(row => row.Id != SelectedClientLedgerEntryId))
+            SelectedClientLedgerEntryId = SdcClientLedgerRows.FirstOrDefault(row => row.EntryTypeLabel != "تصحيح")?.Id;
+    }
+
     private async Task RefreshAsync()
     {
         var files = await _workspace.GetFilesAsync();
@@ -1162,3 +1384,6 @@ public sealed record SdcLedgerRow(Guid Id, string OccurredOnText, string Directi
 public sealed record TreasuryStatementRow(Guid Id, string Reference, string PeriodText, string OpeningBalanceText, string ClosingBalanceText);
 public sealed record TreasuryStatementLineRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string MatchStatusLabel);
 public sealed record TreasuryMatchCandidateRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference);
+public sealed record SdcClientRow(Guid Id, string DisplayName, string PartyTypeLabel);
+public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string StatusLabel);
+public sealed record SdcClientLedgerRow(Guid Id, string OccurredOnText, string EntryTypeLabel, string DirectionLabel, string AmountText, string RunningBalanceText, string Reference, string Notes, string SourceLedgerEntryIdText);
