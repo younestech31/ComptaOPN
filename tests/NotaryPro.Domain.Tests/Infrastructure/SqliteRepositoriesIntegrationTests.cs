@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.Sqlite;
 using NotaryPro.Application.Exceptions;
 using NotaryPro.Domain.Files;
 using NotaryPro.Domain.Parties;
@@ -139,6 +142,102 @@ public sealed class SqliteRepositoriesIntegrationTests
         {
             DeleteDatabaseFiles(path);
         }
+    }
+
+    [Fact]
+    public async Task CreateEncryptedBackup_CreatesIndependentVerifiedSnapshot()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "ComptaOPN-Backup-Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        var sourcePath = Path.Combine(directory, "office.db");
+        var backupPath = Path.Combine(directory, "office-backup.db");
+        const string key = "Synthetic-Only-Backup-Key-2026";
+        var date = new DateOnly(2026, 12, 2);
+        var now = DateTimeOffset.UtcNow;
+
+        try
+        {
+            Guid fileId;
+            using (var database = new SqliteOfficeDatabase(sourcePath, key))
+            {
+                await database.InitializeAsync();
+
+                var files = new SqliteOfficeFileRepository(database);
+                var movements = new SqliteCashMovementRepository(database);
+                var file = OfficeFile.Create("SYN-BACKUP-001", "Synthetic backup file", date, now);
+                await files.AddAsync(file);
+                fileId = file.Id;
+
+                var movement = CashMovement.Create(
+                    file.Id,
+                    MovementKind.Receipt,
+                    PaymentMethod.Cash,
+                    FundPool.Office,
+                    Money.FromDinars(987.65m),
+                    date,
+                    "SYNTHETIC-BACKUP-RECEIPT",
+                    "Synthetic backup test only",
+                    now);
+                await movements.AddAsync(movement);
+
+                var backup = await database.CreateEncryptedBackupAsync(backupPath);
+
+                Assert.Equal(backupPath, backup.FilePath);
+                Assert.True(File.Exists(backupPath));
+                Assert.Equal(new FileInfo(backupPath).Length, backup.SizeBytes);
+                Assert.Equal(
+                    Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(backupPath))),
+                    backup.Sha256);
+                Assert.False(HasPlaintextSqliteHeader(backupPath));
+                Assert.False(File.Exists(backupPath + "-wal"));
+                Assert.False(File.Exists(backupPath + "-shm"));
+
+                await Assert.ThrowsAsync<IOException>(() =>
+                    database.CreateEncryptedBackupAsync(backupPath));
+            }
+
+            using (var restored = new SqliteOfficeDatabase(backupPath, key))
+            {
+                await restored.InitializeAsync();
+
+                var files = new SqliteOfficeFileRepository(restored);
+                var movements = new SqliteCashMovementRepository(restored);
+
+                var copiedFile = await files.GetByIdAsync(fileId);
+                Assert.NotNull(copiedFile);
+                Assert.Equal("SYN-BACKUP-001", copiedFile.Reference);
+
+                var copiedMovement = Assert.Single(await movements.ListRecentAsync(10));
+                Assert.Equal(98765L, copiedMovement.Amount.Centimes);
+                Assert.Equal("SYNTHETIC-BACKUP-RECEIPT", copiedMovement.Reference);
+            }
+
+            Assert.Throws<SqliteException>(() =>
+                SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(
+                    backupPath, "Wrong-Synthetic-Backup-Key-2026"));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+
+            var parent = Path.GetDirectoryName(directory);
+            if (!string.IsNullOrWhiteSpace(parent)
+                && Directory.Exists(parent)
+                && !Directory.EnumerateFileSystemEntries(parent).Any())
+                Directory.Delete(parent);
+        }
+    }
+
+    private static bool HasPlaintextSqliteHeader(string path)
+    {
+        var expected = Encoding.ASCII.GetBytes("SQLite format 3\\0");
+        var actual = new byte[expected.Length];
+        using var stream = File.OpenRead(path);
+        var read = stream.Read(actual, 0, actual.Length);
+        return read == actual.Length && actual.SequenceEqual(expected);
     }
 
     private static string NewDatabasePath() =>
