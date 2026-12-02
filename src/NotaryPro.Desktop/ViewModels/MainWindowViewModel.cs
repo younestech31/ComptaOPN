@@ -55,17 +55,35 @@ public sealed class MainWindowViewModel : ObservableObject
     private Guid? _selectedSdcEntryId;
     private string _sdcEvidenceReference = string.Empty;
     private string _sdcBalanceText = "0.00";
+    private readonly ITreasuryReconciliationService _reconciliation;
+    private TreasuryAccountCode _selectedReconciliationAccount = TreasuryAccountCode.OPN;
+    private string _statementReference = string.Empty;
+    private DateTime? _statementPeriodStart = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? _statementPeriodEnd = DateTime.Today;
+    private string _statementOpeningBalanceText = "0";
+    private string _statementClosingBalanceText = "0";
+    private Guid? _selectedStatementId;
+    private string _statementLineAmountText = string.Empty;
+    private DateTime? _statementLineDate = DateTime.Today;
+    private LedgerDirection _selectedStatementLineDirection = LedgerDirection.Receipt;
+    private string _statementLineReference = string.Empty;
+    private string _statementLineDescription = string.Empty;
+    private Guid? _selectedStatementLineId;
+    private Guid? _selectedReconciliationLedgerEntryId;
+    private string _reconciliationSummaryText = "اختر الحساب وأنشئ كشفاً لبدء المطابقة.";
 
     public MainWindowViewModel(
         IOfficeWorkspaceService workspace,
         IOfficePartyService partyService,
         IOpnLedgerService opnLedger,
-        ISdcLedgerService sdcLedger)
+        ISdcLedgerService sdcLedger,
+        ITreasuryReconciliationService reconciliation)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
         _opnLedger = opnLedger ?? throw new ArgumentNullException(nameof(opnLedger));
         _sdcLedger = sdcLedger ?? throw new ArgumentNullException(nameof(sdcLedger));
+        _reconciliation = reconciliation ?? throw new ArgumentNullException(nameof(reconciliation));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -79,6 +97,10 @@ public sealed class MainWindowViewModel : ObservableObject
         PostSelectedOpnEntryCommand = new AsyncRelayCommand(PostSelectedOpnEntryAsync, CanPostSelectedOpnEntry);
         RegisterSdcEntryCommand = new AsyncRelayCommand(RegisterSdcEntryAsync);
         PostSelectedSdcEntryCommand = new AsyncRelayCommand(PostSelectedSdcEntryAsync, CanPostSelectedSdcEntry);
+        CreateTreasuryStatementCommand = new AsyncRelayCommand(CreateTreasuryStatementAsync);
+        RefreshTreasuryReconciliationCommand = new AsyncRelayCommand(RefreshTreasuryReconciliationAsync);
+        AddTreasuryStatementLineCommand = new AsyncRelayCommand(AddTreasuryStatementLineAsync);
+        MatchTreasuryStatementLineCommand = new AsyncRelayCommand(MatchTreasuryStatementLineAsync, CanMatchTreasuryStatementLine);
         _filesView = new ListCollectionView(Files);
         _filesView.Filter = FilterFile;
 
@@ -125,6 +147,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<PartyRow> Parties { get; } = [];
     public ObservableCollection<OpnLedgerRow> OpnEntries { get; } = [];
     public ObservableCollection<SdcLedgerRow> SdcEntries { get; } = [];
+    public ObservableCollection<TreasuryStatementRow> TreasuryStatements { get; } = [];
+    public ObservableCollection<TreasuryStatementLineRow> TreasuryStatementLines { get; } = [];
+    public ObservableCollection<TreasuryMatchCandidateRow> TreasuryMatchCandidates { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -145,6 +170,10 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand PostSelectedOpnEntryCommand { get; }
     public ICommand RegisterSdcEntryCommand { get; }
     public ICommand PostSelectedSdcEntryCommand { get; }
+    public ICommand CreateTreasuryStatementCommand { get; }
+    public ICommand RefreshTreasuryReconciliationCommand { get; }
+    public ICommand AddTreasuryStatementLineCommand { get; }
+    public ICommand MatchTreasuryStatementLineCommand { get; }
 
     public string NewFileReference
     {
@@ -185,6 +214,7 @@ public sealed class MainWindowViewModel : ObservableObject
             if (SetProperty(ref _fileSearchText, value))
             {
                 _filesView.Refresh();
+        await RefreshTreasuryReconciliationAsync();
             }
         }
     }
@@ -310,6 +340,62 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         get => _sdcBalanceText;
         private set => SetProperty(ref _sdcBalanceText, value);
+    }
+
+    public IReadOnlyList<ChoiceItem<TreasuryAccountCode>> TreasuryAccountOptions { get; } =
+    [
+        new(TreasuryAccountCode.OPN, "حساب المكتب OPN"),
+        new(TreasuryAccountCode.SDC, "حساب الزبائن SDC")
+    ];
+
+    public TreasuryAccountCode SelectedReconciliationAccount
+    {
+        get => _selectedReconciliationAccount;
+        set => SetProperty(ref _selectedReconciliationAccount, value);
+    }
+
+    public string StatementReference { get => _statementReference; set => SetProperty(ref _statementReference, value); }
+    public DateTime? StatementPeriodStart { get => _statementPeriodStart; set => SetProperty(ref _statementPeriodStart, value); }
+    public DateTime? StatementPeriodEnd { get => _statementPeriodEnd; set => SetProperty(ref _statementPeriodEnd, value); }
+    public string StatementOpeningBalanceText { get => _statementOpeningBalanceText; set => SetProperty(ref _statementOpeningBalanceText, value); }
+    public string StatementClosingBalanceText { get => _statementClosingBalanceText; set => SetProperty(ref _statementClosingBalanceText, value); }
+
+    public Guid? SelectedStatementId
+    {
+        get => _selectedStatementId;
+        set => SetProperty(ref _selectedStatementId, value);
+    }
+
+    public string StatementLineAmountText { get => _statementLineAmountText; set => SetProperty(ref _statementLineAmountText, value); }
+    public DateTime? StatementLineDate { get => _statementLineDate; set => SetProperty(ref _statementLineDate, value); }
+    public LedgerDirection SelectedStatementLineDirection { get => _selectedStatementLineDirection; set => SetProperty(ref _selectedStatementLineDirection, value); }
+    public string StatementLineReference { get => _statementLineReference; set => SetProperty(ref _statementLineReference, value); }
+    public string StatementLineDescription { get => _statementLineDescription; set => SetProperty(ref _statementLineDescription, value); }
+
+    public Guid? SelectedStatementLineId
+    {
+        get => _selectedStatementLineId;
+        set
+        {
+            if (SetProperty(ref _selectedStatementLineId, value))
+                (MatchTreasuryStatementLineCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+        }
+    }
+
+    public Guid? SelectedReconciliationLedgerEntryId
+    {
+        get => _selectedReconciliationLedgerEntryId;
+        set
+        {
+            if (SetProperty(ref _selectedReconciliationLedgerEntryId, value))
+                (MatchTreasuryStatementLineCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+        }
+    }
+
+    public string ReconciliationSummaryText
+    {
+        get => _reconciliationSummaryText;
+        private set => SetProperty(ref _reconciliationSummaryText, value);
     }
 
     public MovementKind SelectedMovementKind
@@ -840,6 +926,188 @@ public sealed class MainWindowViewModel : ObservableObject
         _filesView.Refresh();
     }
 
+    private async Task CreateTreasuryStatementAsync()
+    {
+        try
+        {
+            if (StatementPeriodStart is null || StatementPeriodEnd is null
+                || StatementPeriodEnd.Value.Date < StatementPeriodStart.Value.Date)
+            {
+                StatusMessage = "حدد فترة صحيحة لكشف الخزينة.";
+                return;
+            }
+
+            if (!TryParseStatementBalance(StatementOpeningBalanceText, out var opening)
+                || !TryParseStatementBalance(StatementClosingBalanceText, out var closing))
+            {
+                StatusMessage = "أدخل رصيدَي البداية والنهاية بصيغة رقمية صحيحة (يمكن أن يكونا صفراً).";
+                return;
+            }
+
+            var statement = await _reconciliation.CreateStatementAsync(
+                SelectedReconciliationAccount,
+                StatementReference,
+                DateOnly.FromDateTime(StatementPeriodStart.Value),
+                DateOnly.FromDateTime(StatementPeriodEnd.Value),
+                opening,
+                closing);
+
+            StatementReference = string.Empty;
+            SelectedStatementId = statement.Id;
+            await RefreshTreasuryReconciliationAsync();
+            StatusMessage = "تم تسجيل كشف الخزينة دون تعديل دفتر الحركات أو الأرصدة.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل كشف الخزينة: {exception.Message}";
+        }
+    }
+
+    private async Task AddTreasuryStatementLineAsync()
+    {
+        try
+        {
+            if (SelectedStatementId is not Guid statementId)
+            {
+                StatusMessage = "اختر كشف الخزينة أولاً.";
+                return;
+            }
+
+            if (StatementLineDate is null
+                || !MoneyInputParser.TryParsePositiveDinars(StatementLineAmountText, out var amount))
+            {
+                StatusMessage = "حدد تاريخ السطر وأدخل مبلغاً موجباً.";
+                return;
+            }
+
+            await _reconciliation.AddStatementLineAsync(
+                statementId,
+                SelectedStatementLineDirection,
+                Money.FromDinars(amount),
+                DateOnly.FromDateTime(StatementLineDate.Value),
+                StatementLineReference,
+                StatementLineDescription);
+
+            StatementLineAmountText = string.Empty;
+            StatementLineReference = string.Empty;
+            StatementLineDescription = string.Empty;
+            await RefreshTreasuryReconciliationAsync();
+            StatusMessage = "أُضيف سطر كشف الخزينة. لم تُنشأ أي حركة دفترية تلقائياً.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر إضافة سطر الكشف: {exception.Message}";
+        }
+    }
+
+    private bool CanMatchTreasuryStatementLine() =>
+        SelectedStatementLineId is not null && SelectedReconciliationLedgerEntryId is not null;
+
+    private async Task MatchTreasuryStatementLineAsync()
+    {
+        if (SelectedStatementLineId is not Guid lineId
+            || SelectedReconciliationLedgerEntryId is not Guid entryId)
+        {
+            StatusMessage = "اختر سطر كشف وحركة مرحلة غير مطابقة.";
+            return;
+        }
+
+        try
+        {
+            await _reconciliation.MatchStatementLineAsync(lineId, entryId);
+            await RefreshTreasuryReconciliationAsync();
+            StatusMessage = "تمت المطابقة المعلوماتية فقط؛ لم يتغير أي رصيد.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذرت المطابقة: {exception.Message}";
+        }
+    }
+
+    private async Task RefreshTreasuryReconciliationAsync()
+    {
+        var statements = await _reconciliation.ListStatementsAsync(SelectedReconciliationAccount);
+        TreasuryStatements.Clear();
+        foreach (var statement in statements)
+        {
+            TreasuryStatements.Add(new TreasuryStatementRow(
+                statement.Id,
+                statement.Reference,
+                $"{statement.PeriodStart:dd/MM/yyyy} – {statement.PeriodEnd:dd/MM/yyyy}",
+                statement.OpeningBalance.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                statement.ClosingBalance.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR"))));
+        }
+
+        if (SelectedStatementId is null || statements.All(item => item.Id != SelectedStatementId))
+            SelectedStatementId = statements.FirstOrDefault()?.Id;
+
+        TreasuryStatementLines.Clear();
+        TreasuryMatchCandidates.Clear();
+        if (SelectedStatementId is not Guid selectedId)
+        {
+            ReconciliationSummaryText = "لا توجد كشوف لهذا الحساب. أنشئ كشفاً جديداً للبدء.";
+            SelectedStatementLineId = null;
+            SelectedReconciliationLedgerEntryId = null;
+            return;
+        }
+
+        var summary = await _reconciliation.GetSummaryAsync(selectedId);
+        var allLines = summary.MatchedStatementLines.Concat(summary.UnmatchedStatementLines)
+            .OrderBy(line => line.OccurredOn)
+            .ToArray();
+        foreach (var line in allLines)
+        {
+            TreasuryStatementLines.Add(new TreasuryStatementLineRow(
+                line.Id,
+                line.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                line.Direction == LedgerDirection.Receipt ? "قبض" : "دفع",
+                line.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                line.Reference ?? "—",
+                line.MatchedLedgerEntryId is null ? "غير مطابق" : "مطابق"));
+        }
+
+        foreach (var entry in summary.UnmatchedPostedLedgerEntries)
+        {
+            TreasuryMatchCandidates.Add(new TreasuryMatchCandidateRow(
+                entry.Id,
+                entry.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                entry.Direction == LedgerDirection.Receipt ? "قبض" : "دفع",
+                entry.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                entry.Reference ?? "—"));
+        }
+
+        if (SelectedStatementLineId is null
+            || TreasuryStatementLines.All(line => line.Id != SelectedStatementLineId))
+            SelectedStatementLineId = summary.UnmatchedStatementLines.FirstOrDefault()?.Id;
+        if (SelectedReconciliationLedgerEntryId is null
+            || TreasuryMatchCandidates.All(entry => entry.Id != SelectedReconciliationLedgerEntryId))
+            SelectedReconciliationLedgerEntryId = TreasuryMatchCandidates.FirstOrDefault()?.Id;
+
+        ReconciliationSummaryText =
+            $"رصيد الكشف المحسوب: {summary.CalculatedStatementClosingBalance.ToDinars():N2} دج | " +
+            $"رصيد الدفتر المتوقع: {summary.CalculatedLedgerClosingBalance.ToDinars():N2} دج | " +
+            $"الفارق: {summary.Difference.ToDinars():N2} دج | " +
+            $"فرق جمع سطور الكشف: {summary.StatementArithmeticDifference.ToDinars():N2} دج\n" +
+            $"سطور غير مطابقة: {summary.UnmatchedStatementLines.Count} | " +
+            $"حركات دفتر مرحلة غير مطابقة: {summary.UnmatchedPostedLedgerEntries.Count} | " +
+            $"حركات معلقة لا تدخل في الرصيد: {summary.PendingLedgerEntries.Count}";
+        (MatchTreasuryStatementLineCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+    }
+
+    private static bool TryParseStatementBalance(string? input, out Money amount)
+    {
+        amount = Money.Zero;
+        if (string.IsNullOrWhiteSpace(input))
+            return false;
+        var value = input.Trim();
+        if (value is "0" or "0.0" or "0.00" or "0,0" or "0,00")
+            return true;
+        if (!MoneyInputParser.TryParsePositiveDinars(value, out var parsed))
+            return false;
+        amount = Money.FromDinars(parsed);
+        return true;
+    }
+
     private static string GetSettlementStatusLabel(MovementSettlementStatus status) =>
         status switch
         {
@@ -887,3 +1155,6 @@ public sealed record MovementRow(Guid Id, string OccurredOnText, string OfficeFi
 public sealed record PartyRow(string OfficeFileReference, string FullName, string RoleLabel);
 public sealed record OpnLedgerRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string EvidenceReference, string StatusLabel);
 public sealed record SdcLedgerRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string EvidenceReference, string StatusLabel);
+public sealed record TreasuryStatementRow(Guid Id, string Reference, string PeriodText, string OpeningBalanceText, string ClosingBalanceText);
+public sealed record TreasuryStatementLineRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string MatchStatusLabel);
+public sealed record TreasuryMatchCandidateRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference);
