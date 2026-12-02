@@ -1,0 +1,198 @@
+using Microsoft.EntityFrameworkCore;
+using NotaryPro.Application.Abstractions;
+using NotaryPro.Application.Workspace;
+using NotaryPro.Domain.Treasury;
+using NotaryPro.Domain.ValueObjects;
+using NotaryPro.Infrastructure.Persistence;
+
+namespace NotaryPro.Domain.Tests.Infrastructure;
+
+public sealed class SqliteOpnLedgerRepositoryTests
+{
+    private const string Key = "Synthetic-Only-OPN-Ledger-Key-2026";
+    private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task OpnLedger_PostedReceiptsAndDisbursementsDetermineBalance()
+    {
+        var path = NewDatabasePath();
+        var now = new DateTimeOffset(2026, 12, 2, 10, 0, 0, TimeSpan.Zero);
+
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+
+            var repository = new SqliteOpnLedgerRepository(database);
+            var service = new OpnLedgerService(repository, new FixedClock(now));
+
+            var receipt = await service.RegisterPendingAsync(
+                LedgerDirection.Receipt,
+                Money.FromDinars(1250.50m),
+                new DateOnly(2026, 12, 1),
+                "SYN-OPN-RECEIPT-001",
+                "Synthetic OPN receipt",
+                CancellationToken);
+
+            Assert.Equal(LedgerEntryStatus.PendingEvidence, receipt.Status);
+            Assert.Equal(0L, (await service.GetPostedBalanceAsync(CancellationToken)).Centimes);
+
+            var postedReceipt = await service.PostAsync(
+                receipt.Id, "SYN-OPN-EVIDENCE-001", CancellationToken);
+            Assert.Equal(LedgerEntryStatus.Posted, postedReceipt.Status);
+            Assert.Equal("SYN-OPN-EVIDENCE-001", postedReceipt.EvidenceReference);
+            Assert.Equal(125050L, (await service.GetPostedBalanceAsync(CancellationToken)).Centimes);
+
+            var disbursement = await service.RegisterPendingAsync(
+                LedgerDirection.Disbursement,
+                Money.FromDinars(250.25m),
+                new DateOnly(2026, 12, 2),
+                "SYN-OPN-DISBURSEMENT-001",
+                null,
+                CancellationToken);
+            await service.PostAsync(disbursement.Id, "SYN-OPN-EVIDENCE-002", CancellationToken);
+
+            Assert.Equal(100025L, (await service.GetPostedBalanceAsync(CancellationToken)).Centimes);
+            var entries = await service.ListRecentAsync(10, CancellationToken);
+            Assert.Equal(2, entries.Count);
+            Assert.All(entries, entry => Assert.Equal(LedgerEntryStatus.Posted, entry.Status));
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
+    public async Task OpnRepository_CannotWriteOrReadSdcEntries_AndBalanceRemainsSeparate()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+            var repository = new SqliteOpnLedgerRepository(database);
+
+            Guid sdcEntryId;
+            Guid sdcAccountId;
+            using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key))
+            {
+                var options = new DbContextOptionsBuilder<OfficeDbContext>()
+                    .UseSqlite(connection)
+                    .Options;
+                await using var context = new OfficeDbContext(options);
+                var sdc = await context.TreasuryAccounts.AsNoTracking()
+                    .SingleAsync(item => item.Code == TreasuryAccountCode.SDC, CancellationToken);
+                sdcAccountId = sdc.Id;
+
+                var forbiddenEntry = LedgerEntry.CreatePending(
+                    sdcAccountId,
+                    LedgerDirection.Receipt,
+                    Money.FromDinars(9999m),
+                    new DateOnly(2026, 12, 2),
+                    "SYN-SDC-RECEIPT-001",
+                    "Synthetic SDC test entry",
+                    DateTimeOffset.UtcNow);
+
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    repository.AddAsync(forbiddenEntry, CancellationToken));
+
+                var sdcPostedEntry = LedgerEntry.CreatePending(
+                    sdcAccountId,
+                    LedgerDirection.Receipt,
+                    Money.FromDinars(50000m),
+                    new DateOnly(2026, 12, 2),
+                    "SYN-SDC-POSTED-001",
+                    "Synthetic SDC-only balance",
+                    DateTimeOffset.UtcNow);
+                sdcPostedEntry.Post("SYN-SDC-EVIDENCE-001", DateTimeOffset.UtcNow);
+                sdcEntryId = sdcPostedEntry.Id;
+
+                context.LedgerEntries.Add(ToRecord(sdcPostedEntry));
+                await context.SaveChangesAsync(CancellationToken);
+            }
+
+            Assert.Null(await repository.GetByIdAsync(sdcEntryId, CancellationToken));
+            Assert.Empty(await repository.ListRecentAsync(10, CancellationToken));
+            Assert.Equal(0L, (await repository.GetPostedBalanceAsync(CancellationToken)).Centimes);
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
+    public void LedgerEntry_RequiresPositiveAmountAndEvidenceBeforePosting()
+    {
+        var accountId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            LedgerEntry.CreatePending(
+                accountId,
+                LedgerDirection.Receipt,
+                Money.Zero,
+                new DateOnly(2026, 12, 2),
+                null,
+                null,
+                now));
+
+        var entry = LedgerEntry.CreatePending(
+            accountId,
+            LedgerDirection.Receipt,
+            Money.FromDinars(10m),
+            new DateOnly(2026, 12, 2),
+            null,
+            null,
+            now);
+
+        Assert.Throws<ArgumentException>(() => entry.Post(" ", now));
+        entry.Post("SYN-EVIDENCE-001", now);
+        Assert.Throws<InvalidOperationException>(() => entry.Post("SYN-EVIDENCE-002", now));
+    }
+
+    private static LedgerEntryRecord ToRecord(LedgerEntry entry) => new()
+    {
+        Id = entry.Id,
+        TreasuryAccountId = entry.TreasuryAccountId,
+        Direction = entry.Direction,
+        AmountCentimes = entry.Amount.Centimes,
+        OccurredOn = entry.OccurredOn,
+        RecordedAtUtcUnixMs = entry.RecordedAtUtc.ToUnixTimeMilliseconds(),
+        Status = entry.Status,
+        Reference = entry.Reference,
+        EvidenceReference = entry.EvidenceReference,
+        Notes = entry.Notes,
+        PostedAtUtcUnixMs = entry.PostedAtUtc?.ToUnixTimeMilliseconds()
+    };
+
+    private static string NewDatabasePath() =>
+        Path.Combine(Path.GetTempPath(), "ComptaOPN-OPN-Ledger-Tests", Guid.NewGuid().ToString("N"), "office.db");
+
+    private static void DeleteDatabaseFiles(string path)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            return;
+
+        foreach (var suffix in new[] { string.Empty, "-wal", "-shm" })
+        {
+            var file = path + suffix;
+            if (File.Exists(file))
+                File.Delete(file);
+        }
+
+        Directory.Delete(directory, recursive: false);
+        var parent = Path.GetDirectoryName(directory);
+        if (!string.IsNullOrWhiteSpace(parent)
+            && Directory.Exists(parent)
+            && !Directory.EnumerateFileSystemEntries(parent).Any())
+            Directory.Delete(parent);
+    }
+
+    private sealed class FixedClock(DateTimeOffset utcNow) : IClock
+    {
+        public DateTimeOffset UtcNow { get; } = utcNow;
+    }
+}
