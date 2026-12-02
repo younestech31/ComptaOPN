@@ -960,7 +960,9 @@ public sealed class MainWindowViewModel : ObservableObject
 
             await _clientSubledger.AllocateReceiptAsync(
                 clientId, sourceId, Money.FromDinars(amount),
-                DateOnly.FromDateTime(ClientEventDate.Value), ClientReference, ClientNotes);
+                DateOnly.FromDateTime(ClientEventDate.Value), ClientReference, ClientNotes,
+                CancellationToken.None, SelectedClientOfficeFileId, SelectedPromoterPartyId,
+                SelectedRightsHolderPartyId, ClientProjectReference, ClientPropertyUnitReference);
             ClientAmountText = string.Empty;
             ClientReference = string.Empty;
             ClientNotes = string.Empty;
@@ -1049,8 +1051,22 @@ public sealed class MainWindowViewModel : ObservableObject
         }
 
         var lines = await _clientSubledger.GetClientLedgerAsync(clientId);
+        var filesById = Files.ToDictionary(file => file.Id);
+        var partiesById = SdcClients.ToDictionary(party => party.Id);
         foreach (var line in lines)
         {
+            var officeFileReference = line.Entry.OfficeFileId is Guid fileId
+                && filesById.TryGetValue(fileId, out var officeFile)
+                    ? officeFile.Reference
+                    : "—";
+            var promoterName = line.Entry.PromoterPartyId is Guid promoterId
+                && partiesById.TryGetValue(promoterId, out var promoter)
+                    ? promoter.DisplayName
+                    : "—";
+            var rightsHolderName = line.Entry.RightsHolderPartyId is Guid rightsHolderId
+                && partiesById.TryGetValue(rightsHolderId, out var rightsHolder)
+                    ? rightsHolder.DisplayName
+                    : "—";
             SdcClientLedgerRows.Add(new SdcClientLedgerRow(
                 line.Entry.Id,
                 line.Entry.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
@@ -1066,7 +1082,12 @@ public sealed class MainWindowViewModel : ObservableObject
                 line.RunningBalance.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 line.Entry.Reference ?? "—",
                 line.Entry.Notes ?? "—",
-                line.Entry.SourceLedgerEntryId.ToString("D")));
+                line.Entry.SourceLedgerEntryId.ToString("D"),
+                officeFileReference,
+                line.Entry.ProjectReference ?? "—",
+                line.Entry.PropertyUnitReference ?? "—",
+                promoterName,
+                rightsHolderName));
         }
 
         if (SelectedClientLedgerEntryId is null
@@ -1450,6 +1471,40 @@ public sealed class MainWindowViewModel : ObservableObject
             _ => "غير محدد"
         };
 
+    private async Task AddPartyFileRoleAsync()
+    {
+        try
+        {
+            if (SelectedRolePartyId is not Guid partyId || SelectedRoleOfficeFileId is not Guid fileId)
+            {
+                StatusMessage = "اختر الطرف وملف التوثيق لإضافة العلاقة.";
+                return;
+            }
+
+            await _partyFileRoleService.AddRoleAsync(partyId, fileId, SelectedPartyFileRole);
+            await RefreshAsync();
+            StatusMessage = "تم ربط الطرف بملف التوثيق بالدور المحدد.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر ربط الطرف بالملف: {exception.Message}";
+        }
+    }
+
+    private static string GetPartyFileRoleLabel(PartyFileRoleType role) =>
+        role switch
+        {
+            PartyFileRoleType.Client => "زبون",
+            PartyFileRoleType.Depositor => "مودع",
+            PartyFileRoleType.RightsHolder => "صاحب حق",
+            PartyFileRoleType.Beneficiary => "مستفيد",
+            PartyFileRoleType.Promoter => "مرقٍ عقاري",
+            PartyFileRoleType.Bank => "بنك",
+            PartyFileRoleType.TaxCollector => "قباضة الضرائب",
+            PartyFileRoleType.Other => "آخر",
+            _ => "غير محدد"
+        };
+
     private static string GetPaymentMethodLabel(PaymentMethod paymentMethod) =>
         paymentMethod switch
         {
@@ -1474,4 +1529,5 @@ public sealed record TreasuryStatementLineRow(Guid Id, string OccurredOnText, st
 public sealed record TreasuryMatchCandidateRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference);
 public sealed record SdcClientRow(Guid Id, string DisplayName, string PartyTypeLabel);
 public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string StatusLabel);
-public sealed record SdcClientLedgerRow(Guid Id, string OccurredOnText, string EntryTypeLabel, string DirectionLabel, string AmountText, string RunningBalanceText, string Reference, string Notes, string SourceLedgerEntryIdText);
+public sealed record SdcClientLedgerRow(Guid Id, string OccurredOnText, string EntryTypeLabel, string DirectionLabel, string AmountText, string RunningBalanceText, string Reference, string Notes, string SourceLedgerEntryIdText, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string PromoterName, string RightsHolderName);
+public sealed record PartyFileRoleRow(Guid Id, string PartyName, string OfficeFileReference, string RoleLabel, string CreatedOnText);
