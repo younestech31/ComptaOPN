@@ -1354,6 +1354,8 @@ public sealed class MainWindowViewModel : ObservableObject
 
         if (SelectedClientOfficeFileId is null || Files.All(file => file.Id != SelectedClientOfficeFileId))
             SelectedClientOfficeFileId = Files.FirstOrDefault()?.Id;
+        if (SelectedChequeOfficeFileId is null || Files.All(file => file.Id != SelectedChequeOfficeFileId))
+            SelectedChequeOfficeFileId = Files.FirstOrDefault()?.Id;
         if (SelectedRolePartyId is null || SdcClients.All(party => party.Id != SelectedRolePartyId))
             SelectedRolePartyId = SdcClients.FirstOrDefault()?.Id;
         if (SelectedRoleOfficeFileId is null || Files.All(file => file.Id != SelectedRoleOfficeFileId))
