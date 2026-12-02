@@ -323,6 +323,7 @@ public sealed class SqliteSdcClientSubledgerRepository(
             throw new InvalidOperationException("A correction must identify the original client ledger entry.");
 
         var originalRecord = await context.SdcClientLedgerEntries.AsNoTracking()
+            .Include(item => item.Context)
             .SingleOrDefaultAsync(
                 item => item.Id == originalId
                     && item.PartyId == entry.PartyId
