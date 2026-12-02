@@ -439,6 +439,7 @@
                             <TextBox Grid.Column="0" Text="{Binding IncomingChequeProjectReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع المشروع" Margin="0,0,4,0" />
                             <TextBox Grid.Column="1" Text="{Binding IncomingChequePropertyReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع العقار أو الوحدة" Margin="4,0,0,0" />
                         </Grid>
+                        <Button Content="تحديث سجل الشيك المحدد" Command="{Binding RefreshIncomingLoanChequesCommand}" HorizontalAlignment="Left" Margin="0,0,0,5" />
                         <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding IncomingLoanChequeRows}" SelectedValuePath="Id" SelectedValue="{Binding SelectedIncomingChequeId, Mode=TwoWay}" MinHeight="135" MaxHeight="210">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="رقم الشيك" Binding="{Binding ChequeNumber}" Width="100" />
@@ -450,6 +451,9 @@
                                 <DataGridTextColumn Header="قيمة الشيك" Binding="{Binding ChequeAmountText}" Width="100" />
                                 <DataGridTextColumn Header="ملف" Binding="{Binding OfficeFileReference}" Width="110" />
                                 <DataGridTextColumn Header="مرجع القرض" Binding="{Binding LoanReference}" Width="110" />
+                                <DataGridTextColumn Header="المرقي" Binding="{Binding PromoterName}" Width="120" />
+                                <DataGridTextColumn Header="المشروع" Binding="{Binding ProjectReference}" Width="100" />
+                                <DataGridTextColumn Header="العقار/الوحدة" Binding="{Binding PropertyUnitReference}" Width="110" />
                                 <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="100" />
                             </DataGrid.Columns>
                         </DataGrid>
@@ -460,7 +464,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="2*" />
                             </Grid.ColumnDefinitions>
-                            <ComboBox Grid.Column="0" ItemsSource="{Binding IncomingChequeSdcReceipts}" DisplayMemberPath="Reference" SelectedValuePath="Id" SelectedValue="{Binding SelectedChequeSdcEntryId}" ToolTip="حركة قبض SDC المرحلة لإثبات التحصيل" Margin="0,0,4,0" />
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding IncomingChequeSdcReceipts}" DisplayMemberPath="DisplayText" SelectedValuePath="Id" SelectedValue="{Binding SelectedChequeSdcEntryId}" ToolTip="حركة قبض SDC المرحلة لإثبات التحصيل" Margin="0,0,4,0" />
                             <TextBox Grid.Column="1" Text="{Binding ChequeEventReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع الإيداع أو الحدث" Margin="4,0" />
                             <TextBox Grid.Column="2" Text="{Binding ChequeEventReason, UpdateSourceTrigger=PropertyChanged}" ToolTip="سبب الإرجاع أو الرفض أو الإلغاء" Margin="4,0,0,0" />
                         </Grid>
