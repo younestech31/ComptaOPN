@@ -31,6 +31,40 @@ public sealed class SdcClientSubledgerService(
     public Task<IReadOnlyList<LedgerEntry>> ListPostedSdcLedgerEntriesAsync(CancellationToken cancellationToken = default) =>
         _repository.ListPostedSdcLedgerEntriesAsync(cancellationToken);
 
+    public Task<IReadOnlyList<SdcSourceAvailability>> ListSdcSourceAvailabilityAsync(CancellationToken cancellationToken = default) =>
+        _repository.ListSdcSourceAvailabilityAsync(cancellationToken);
+
+    public async Task<SdcAllocationHold> HoldReceiptAsync(
+        Guid sourceLedgerEntryId,
+        Money amount,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        var accountId = await _repository.GetSdcAccountIdAsync(cancellationToken);
+        var source = await _repository.GetSdcLedgerEntryAsync(sourceLedgerEntryId, cancellationToken)
+            ?? throw new KeyNotFoundException($"SDC ledger entry '{sourceLedgerEntryId}' does not exist.");
+        var hold = SdcAllocationHold.Create(accountId, source, amount, reason, _clock.UtcNow);
+        await _repository.AddAllocationHoldAsync(hold, cancellationToken);
+        return hold;
+    }
+
+    public async Task<SdcAllocationHoldRelease> ReleaseHoldAsync(
+        Guid holdId,
+        Money amount,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        var holds = await _repository.ListAllocationHoldsAsync(cancellationToken);
+        var hold = holds.SingleOrDefault(item => item.Hold.Id == holdId)?.Hold
+            ?? throw new KeyNotFoundException($"Allocation hold '{holdId}' does not exist.");
+        var release = SdcAllocationHoldRelease.Create(hold, amount, reason, _clock.UtcNow);
+        await _repository.AddAllocationHoldReleaseAsync(release, cancellationToken);
+        return release;
+    }
+
+    public Task<IReadOnlyList<SdcAllocationHoldView>> ListAllocationHoldsAsync(CancellationToken cancellationToken = default) =>
+        _repository.ListAllocationHoldsAsync(cancellationToken);
+
     public async Task<SdcClientLedgerEntry> AllocateReceiptAsync(
         Guid partyId,
         Guid sourceLedgerEntryId,
