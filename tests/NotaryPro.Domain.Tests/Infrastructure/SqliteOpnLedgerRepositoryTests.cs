@@ -161,7 +161,7 @@ public sealed class SqliteOpnLedgerRepositoryTests
     }
 
     [Fact]
-    public async Task ExistingVersionTwoDatabase_UpgradesToThreeAndPreservesOfficeFiles()
+    public async Task ExistingVersionTwoDatabase_UpgradesToLatestAndPreservesOfficeFiles()
     {
         var path = NewDatabasePath();
         var fileId = Guid.NewGuid();
@@ -186,9 +186,11 @@ public sealed class SqliteOpnLedgerRepositoryTests
             {
                 using var downgrade = connection.CreateCommand();
                 downgrade.CommandText = """
+                    DROP TABLE treasury_statement_lines;
+                    DROP TABLE treasury_statements;
                     DROP TABLE ledger_entries;
                     DROP TABLE treasury_accounts;
-                    DELETE FROM schema_migrations WHERE version = 3;
+                    DELETE FROM schema_migrations WHERE version > 2;
                     PRAGMA user_version = 2;
                     """;
                 downgrade.ExecuteNonQuery();
@@ -206,7 +208,7 @@ public sealed class SqliteOpnLedgerRepositoryTests
             using var verification = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
             using var version = verification.CreateCommand();
             version.CommandText = "PRAGMA user_version;";
-            Assert.Equal(3, Convert.ToInt32(version.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(4, Convert.ToInt32(version.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
             using var accounts = verification.CreateCommand();
             accounts.CommandText = "SELECT COUNT(*) FROM treasury_accounts;";
             Assert.Equal(2L, Convert.ToInt64(accounts.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
