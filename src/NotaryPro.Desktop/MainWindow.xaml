@@ -194,7 +194,7 @@
                                 <Button Content="تسجيل كشف الخزينة" Command="{Binding CreateTreasuryStatementCommand}" Margin="0,8,0,0" />
                                 <Button Content="تحديث كشوف الحساب" Command="{Binding RefreshTreasuryReconciliationCommand}" Margin="0,4,0,0" />
                                 <TextBlock Text="الكشوف المسجلة" FontWeight="SemiBold" Margin="0,12,0,4" />
-                                <DataGrid ItemsSource="{Binding TreasuryStatements}" SelectedValuePath="Id" SelectedValue="{Binding SelectedStatementId, Mode=TwoWay}" MinHeight="130" MaxHeight="190">
+                                <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding TreasuryStatements}" SelectedValuePath="Id" SelectedValue="{Binding SelectedStatementId, Mode=TwoWay}" MinHeight="130" MaxHeight="190">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="المرجع" Binding="{Binding Reference}" Width="*" />
                                         <DataGridTextColumn Header="الفترة" Binding="{Binding PeriodText}" Width="150" />
@@ -227,7 +227,7 @@
                                 </Grid>
                                 <Button Content="إضافة سطر إلى الكشف" Command="{Binding AddTreasuryStatementLineCommand}" HorizontalAlignment="Stretch" />
                                 <TextBlock Text="سطور الكشف" FontWeight="SemiBold" Margin="0,10,0,4" />
-                                <DataGrid ItemsSource="{Binding TreasuryStatementLines}" SelectedValuePath="Id" SelectedValue="{Binding SelectedStatementLineId, Mode=TwoWay}" MinHeight="120" MaxHeight="170">
+                                <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding TreasuryStatementLines}" SelectedValuePath="Id" SelectedValue="{Binding SelectedStatementLineId, Mode=TwoWay}" MinHeight="120" MaxHeight="170">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredOnText}" Width="85" />
                                         <DataGridTextColumn Header="النوع" Binding="{Binding DirectionLabel}" Width="55" />
@@ -237,7 +237,7 @@
                                     </DataGrid.Columns>
                                 </DataGrid>
                                 <TextBlock Text="حركات الدفتر المرحلة غير المطابقة — للحساب نفسه فقط" FontWeight="SemiBold" Margin="0,10,0,4" />
-                                <DataGrid ItemsSource="{Binding TreasuryMatchCandidates}" SelectedValuePath="Id" SelectedValue="{Binding SelectedReconciliationLedgerEntryId, Mode=TwoWay}" MinHeight="100" MaxHeight="145">
+                                <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding TreasuryMatchCandidates}" SelectedValuePath="Id" SelectedValue="{Binding SelectedReconciliationLedgerEntryId, Mode=TwoWay}" MinHeight="100" MaxHeight="145">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredOnText}" Width="85" />
                                         <DataGridTextColumn Header="النوع" Binding="{Binding DirectionLabel}" Width="55" />
