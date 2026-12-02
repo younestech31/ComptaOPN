@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 3;
+    internal const int CurrentSchemaVersion = 4;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -391,6 +391,67 @@ internal static class SqliteSchemaMigrator
                 """
                 CREATE INDEX IF NOT EXISTS IX_ledger_entries_account_status
                     ON ledger_entries(treasury_account_id, status);
+                """
+            ]),
+        new(
+            4,
+            "20261202_0003_treasury_reconciliation",
+            [
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS AK_ledger_entries_id_treasury_account_id
+                    ON ledger_entries(id, treasury_account_id);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS treasury_statements (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    treasury_account_id TEXT NOT NULL,
+                    reference TEXT NOT NULL,
+                    period_start TEXT NOT NULL,
+                    period_end TEXT NOT NULL,
+                    opening_balance_centimes INTEGER NOT NULL,
+                    closing_balance_centimes INTEGER NOT NULL,
+                    recorded_at_utc_unix_ms INTEGER NOT NULL,
+                    CONSTRAINT CK_treasury_statements_period CHECK (period_end >= period_start),
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS AK_treasury_statements_id_treasury_account_id
+                    ON treasury_statements(id, treasury_account_id);
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_treasury_statements_account_period
+                    ON treasury_statements(treasury_account_id, period_start, period_end);
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_treasury_statements_account_reference
+                    ON treasury_statements(treasury_account_id, reference);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS treasury_statement_lines (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    statement_id TEXT NOT NULL,
+                    treasury_account_id TEXT NOT NULL,
+                    direction TEXT NOT NULL CHECK (direction IN ('Receipt', 'Disbursement')),
+                    amount_centimes INTEGER NOT NULL CHECK (amount_centimes > 0),
+                    occurred_on TEXT NOT NULL,
+                    reference TEXT NULL,
+                    description TEXT NULL,
+                    matched_ledger_entry_id TEXT NULL,
+                    FOREIGN KEY (statement_id, treasury_account_id)
+                        REFERENCES treasury_statements(id, treasury_account_id) ON DELETE RESTRICT,
+                    FOREIGN KEY (matched_ledger_entry_id, treasury_account_id)
+                        REFERENCES ledger_entries(id, treasury_account_id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_treasury_statement_lines_matched_entry
+                    ON treasury_statement_lines(matched_ledger_entry_id)
+                    WHERE matched_ledger_entry_id IS NOT NULL;
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_treasury_statement_lines_statement_date
+                    ON treasury_statement_lines(statement_id, occurred_on);
                 """
             ])
     ];
