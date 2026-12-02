@@ -231,6 +231,125 @@ public sealed class SqliteRepositoriesIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task RestoreEncryptedBackup_PreservesPreviousDatabaseAndRestoresVerifiedSnapshot()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "ComptaOPN-Restore-Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        var sourcePath = Path.Combine(directory, "source-office.db");
+        var backupPath = Path.Combine(directory, "office-backup.db");
+        var destinationPath = Path.Combine(directory, "destination-office.db");
+        const string key = "Synthetic-Only-Restore-Key-2026";
+        var date = new DateOnly(2026, 12, 2);
+        var now = DateTimeOffset.UtcNow;
+
+        try
+        {
+            Guid sourceFileId;
+            using (var source = new SqliteOfficeDatabase(sourcePath, key))
+            {
+                await source.InitializeAsync();
+                var files = new SqliteOfficeFileRepository(source);
+                var movements = new SqliteCashMovementRepository(source);
+
+                var sourceFile = OfficeFile.Create(
+                    "SYN-RESTORE-SOURCE", "Synthetic source record", date, now);
+                await files.AddAsync(sourceFile);
+                sourceFileId = sourceFile.Id;
+
+                await movements.AddAsync(CashMovement.Create(
+                    sourceFile.Id,
+                    MovementKind.Receipt,
+                    PaymentMethod.BankTransfer,
+                    FundPool.ThirdParty,
+                    Money.FromDinars(432.10m),
+                    date,
+                    "SYNTHETIC-RESTORE-RECEIPT",
+                    "Synthetic restore test only",
+                    now));
+
+                await source.CreateEncryptedBackupAsync(backupPath);
+            }
+
+            Guid previousFileId;
+            using (var destination = new SqliteOfficeDatabase(destinationPath, key))
+            {
+                await destination.InitializeAsync();
+                var files = new SqliteOfficeFileRepository(destination);
+                var previousFile = OfficeFile.Create(
+                    "SYN-RESTORE-OLD", "Synthetic previous record", date, now);
+                await files.AddAsync(previousFile);
+                previousFileId = previousFile.Id;
+            }
+
+            var backupHashBefore = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(backupPath)));
+            var previousDatabaseHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(destinationPath)));
+
+            await Assert.ThrowsAsync<SqliteException>(() =>
+                SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
+                    backupPath, destinationPath, "Wrong-Synthetic-Restore-Key-2026"));
+
+            Assert.Equal(
+                previousDatabaseHash,
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(destinationPath))));
+
+            var restore = await SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
+                backupPath, destinationPath, key);
+
+            Assert.Equal(destinationPath, restore.DatabasePath);
+            Assert.NotNull(restore.PreservedPreviousDatabasePath);
+            Assert.True(File.Exists(restore.PreservedPreviousDatabasePath));
+            Assert.Equal(
+                previousDatabaseHash,
+                Convert.ToHexString(SHA256.HashData(
+                    File.ReadAllBytes(restore.PreservedPreviousDatabasePath))));
+
+            Assert.Equal(
+                backupHashBefore,
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(backupPath))));
+
+            using (var restored = new SqliteOfficeDatabase(destinationPath, key))
+            {
+                await restored.InitializeAsync();
+                var files = new SqliteOfficeFileRepository(restored);
+                var movements = new SqliteCashMovementRepository(restored);
+
+                var restoredFile = await files.GetByIdAsync(sourceFileId);
+                Assert.NotNull(restoredFile);
+                Assert.Equal("SYN-RESTORE-SOURCE", restoredFile.Reference);
+                Assert.Null(await files.GetByIdAsync(previousFileId));
+
+                var movement = Assert.Single(await movements.ListRecentAsync(10));
+                Assert.Equal(43210L, movement.Amount.Centimes);
+                Assert.Equal("SYNTHETIC-RESTORE-RECEIPT", movement.Reference);
+            }
+
+            using (var previous = new SqliteOfficeDatabase(
+                       restore.PreservedPreviousDatabasePath!, key))
+            {
+                await previous.InitializeAsync();
+                var files = new SqliteOfficeFileRepository(previous);
+                var oldFile = await files.GetByIdAsync(previousFileId);
+                Assert.NotNull(oldFile);
+                Assert.Equal("SYN-RESTORE-OLD", oldFile.Reference);
+                Assert.Null(await files.GetByIdAsync(sourceFileId));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+
+            var parent = Path.GetDirectoryName(directory);
+            if (!string.IsNullOrWhiteSpace(parent)
+                && Directory.Exists(parent)
+                && !Directory.EnumerateFileSystemEntries(parent).Any())
+                Directory.Delete(parent);
+        }
+    }
+
     private static bool HasPlaintextSqliteHeader(string path)
     {
         var expected = Encoding.ASCII.GetBytes("SQLite format 3\0");
