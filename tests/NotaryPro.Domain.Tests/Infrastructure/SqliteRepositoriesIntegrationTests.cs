@@ -337,6 +337,21 @@ public sealed class SqliteRepositoriesIntegrationTests
                 Assert.Equal("SYN-RESTORE-OLD", oldFile.Reference);
                 Assert.Null(await files.GetByIdAsync(sourceFileId, CancellationToken));
             }
+
+            var firstRunDestinationPath = Path.Combine(directory, "first-run-restored.db");
+            var firstRunRestore = await SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
+                backupPath, firstRunDestinationPath, key, CancellationToken);
+            Assert.Null(firstRunRestore.PreservedPreviousDatabasePath);
+            Assert.True(File.Exists(firstRunDestinationPath));
+
+            using (var firstRun = new SqliteOfficeDatabase(firstRunDestinationPath, key))
+            {
+                await firstRun.InitializeAsync(CancellationToken);
+                var files = new SqliteOfficeFileRepository(firstRun);
+                var restoredFirstRunFile = await files.GetByIdAsync(sourceFileId, CancellationToken);
+                Assert.NotNull(restoredFirstRunFile);
+                Assert.Equal("SYN-RESTORE-SOURCE", restoredFirstRunFile.Reference);
+            }
         }
         finally
         {

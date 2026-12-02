@@ -52,7 +52,43 @@ public partial class App : System.Windows.Application
                 }
 
                 var passphrase = passwordWindow.EnteredPassphrase;
+                var restoreRequested = passwordWindow.RestoreRequested;
+                var restorePath = passwordWindow.RestorePath;
                 passwordWindow.ClearPassword();
+
+                if (restoreRequested)
+                {
+                    try
+                    {
+                        if (string.IsNullOrWhiteSpace(restorePath))
+                            throw new InvalidOperationException("لم يتم تحديد ملف النسخة الاحتياطية.");
+
+                        var restore = await SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
+                            restorePath,
+                            databasePath,
+                            passphrase);
+
+                        isNewDatabase = false;
+                        var previousDatabaseMessage = restore.PreservedPreviousDatabasePath is null
+                            ? "لم تكن هناك قاعدة سابقة في هذا المسار."
+                            : $"تم حفظ القاعدة السابقة في:\\n{restore.PreservedPreviousDatabasePath}";
+
+                        MessageBox.Show(
+                            $"{previousDatabaseMessage}\\n\\nتمت استعادة النسخة والتحقق منها. سيُفتح التطبيق الآن.",
+                            "نجاح الاستعادة",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Information);
+                    }
+                    catch (Exception restoreException)
+                    {
+                        MessageBox.Show(
+                            $"تعذرت استعادة النسخة. لم يعلن التطبيق نجاح العملية.\\n{restoreException.Message}",
+                            "فشل الاستعادة",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Error);
+                        continue;
+                    }
+                }
 
                 _database = new SqliteOfficeDatabase(databasePath, passphrase);
                 try
