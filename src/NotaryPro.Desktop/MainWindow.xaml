@@ -262,13 +262,13 @@
                                 <ColumnDefinition Width="1.95*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                <TextBlock Text="إنشاء سجل زبون" FontWeight="Bold" />
+                                <TextBlock Text="إنشاء طرف" FontWeight="Bold" />
                                 <TextBlock Text="الاسم أو التسمية" FontWeight="SemiBold" Margin="0,6,0,0" />
                                 <TextBox Text="{Binding NewClientName, UpdateSourceTrigger=PropertyChanged}" />
                                 <TextBlock Text="نوع الطرف" FontWeight="SemiBold" Margin="0,6,0,0" />
                                 <ComboBox ItemsSource="{Binding ClientTypeOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedClientType}" />
-                                <Button Content="إنشاء الزبون" Command="{Binding CreateClientCommand}" Margin="0,8,0,10" />
-                                <TextBlock Text="الزبائن المسجلون" FontWeight="SemiBold" />
+                                <Button Content="إنشاء الطرف" Command="{Binding CreateClientCommand}" Margin="0,8,0,10" />
+                                <TextBlock Text="الأطراف المسجلون" FontWeight="SemiBold" />
                                 <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding SdcClients}" SelectedValuePath="Id" SelectedValue="{Binding SelectedClientId, Mode=TwoWay}" MinHeight="170" MaxHeight="220">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="الاسم" Binding="{Binding DisplayName}" Width="*" />
