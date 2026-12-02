@@ -14,6 +14,8 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<OfficeFileRecord> OfficeFiles => Set<OfficeFileRecord>();
     public DbSet<CashMovementRecord> CashMovements => Set<CashMovementRecord>();
     public DbSet<OfficePartyRecord> OfficeParties => Set<OfficePartyRecord>();
+    public DbSet<TreasuryAccountRecord> TreasuryAccounts => Set<TreasuryAccountRecord>();
+    public DbSet<LedgerEntryRecord> LedgerEntries => Set<LedgerEntryRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -90,6 +92,61 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasColumnName("created_at_utc_unix_ms").IsRequired();
             entity.HasIndex(party => party.OfficeFileId).HasDatabaseName("IX_office_parties_file");
         });
+
+        modelBuilder.Entity<TreasuryAccountRecord>(entity =>
+        {
+            entity.ToTable("treasury_accounts", table =>
+            {
+                table.HasCheckConstraint("CK_treasury_accounts_code", "code IN ('OPN', 'SDC')");
+                table.HasCheckConstraint("CK_treasury_accounts_is_active", "is_active IN (0, 1)");
+            });
+            entity.HasKey(account => account.Id);
+            entity.Property(account => account.Id).HasColumnName("id");
+            entity.Property(account => account.Code).HasColumnName("code")
+                .HasConversion<string>().HasMaxLength(3).IsRequired();
+            entity.Property(account => account.DisplayName).HasColumnName("display_name")
+                .HasMaxLength(100).IsRequired();
+            entity.Property(account => account.IsActive).HasColumnName("is_active").IsRequired();
+            entity.HasIndex(account => account.Code).IsUnique()
+                .HasDatabaseName("UX_treasury_accounts_code");
+            entity.HasMany(account => account.LedgerEntries).WithOne(entry => entry.TreasuryAccount)
+                .HasForeignKey(entry => entry.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<LedgerEntryRecord>(entity =>
+        {
+            entity.ToTable("ledger_entries", table =>
+            {
+                table.HasCheckConstraint("CK_ledger_entries_amount_positive", "amount_centimes > 0");
+                table.HasCheckConstraint("CK_ledger_entries_direction", "direction IN ('Receipt', 'Disbursement')");
+                table.HasCheckConstraint("CK_ledger_entries_status", "status IN ('PendingEvidence', 'Posted')");
+                table.HasCheckConstraint(
+                    "CK_ledger_entries_evidence",
+                    "(status = 'PendingEvidence' AND evidence_reference IS NULL AND posted_at_utc_unix_ms IS NULL) OR (status = 'Posted' AND length(trim(evidence_reference)) > 0 AND posted_at_utc_unix_ms IS NOT NULL)");
+            });
+            entity.HasKey(entry => entry.Id);
+            entity.Property(entry => entry.Id).HasColumnName("id");
+            entity.Property(entry => entry.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(entry => entry.Direction).HasColumnName("direction")
+                .HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(entry => entry.AmountCentimes).HasColumnName("amount_centimes").IsRequired();
+            entity.Property(entry => entry.OccurredOn).HasColumnName("occurred_on")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(entry => entry.RecordedAtUtcUnixMs).HasColumnName("recorded_at_utc_unix_ms").IsRequired();
+            entity.Property(entry => entry.Status).HasColumnName("status")
+                .HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(entry => entry.Reference).HasColumnName("reference").HasMaxLength(120);
+            entity.Property(entry => entry.EvidenceReference).HasColumnName("evidence_reference").HasMaxLength(160);
+            entity.Property(entry => entry.Notes).HasColumnName("notes").HasMaxLength(500);
+            entity.Property(entry => entry.PostedAtUtcUnixMs).HasColumnName("posted_at_utc_unix_ms");
+            entity.HasIndex(entry => new { entry.TreasuryAccountId, entry.OccurredOn })
+                .HasDatabaseName("IX_ledger_entries_account_date");
+            entity.HasIndex(entry => new { entry.TreasuryAccountId, entry.Status })
+                .HasDatabaseName("IX_ledger_entries_account_status");
+        });
     }
 }
 
@@ -131,4 +188,29 @@ public sealed class OfficePartyRecord
     public string FullName { get; set; } = string.Empty;
     public OfficePartyRole Role { get; set; }
     public long CreatedAtUtcUnixMs { get; set; }
+}
+
+public sealed class TreasuryAccountRecord
+{
+    public Guid Id { get; set; }
+    public TreasuryAccountCode Code { get; set; }
+    public string DisplayName { get; set; } = string.Empty;
+    public bool IsActive { get; set; }
+    public ICollection<LedgerEntryRecord> LedgerEntries { get; set; } = new List<LedgerEntryRecord>();
+}
+
+public sealed class LedgerEntryRecord
+{
+    public Guid Id { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public LedgerDirection Direction { get; set; }
+    public long AmountCentimes { get; set; }
+    public DateOnly OccurredOn { get; set; }
+    public long RecordedAtUtcUnixMs { get; set; }
+    public LedgerEntryStatus Status { get; set; }
+    public string? Reference { get; set; }
+    public string? EvidenceReference { get; set; }
+    public string? Notes { get; set; }
+    public long? PostedAtUtcUnixMs { get; set; }
 }
