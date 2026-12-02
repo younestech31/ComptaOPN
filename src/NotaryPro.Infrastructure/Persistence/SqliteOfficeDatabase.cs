@@ -345,7 +345,7 @@ internal static class SqliteSchemaMigrator
             "20261202_0002_opn_sdc_ledger",
             [
                 """
-                CREATE TABLE treasury_accounts (
+                CREATE TABLE IF NOT EXISTS treasury_accounts (
                     id TEXT NOT NULL PRIMARY KEY,
                     code TEXT NOT NULL COLLATE NOCASE,
                     display_name TEXT NOT NULL,
@@ -354,17 +354,17 @@ internal static class SqliteSchemaMigrator
                 );
                 """,
                 """
-                CREATE UNIQUE INDEX UX_treasury_accounts_code
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_treasury_accounts_code
                     ON treasury_accounts(code);
                 """,
                 """
-                INSERT INTO treasury_accounts (id, code, display_name, is_active)
+                INSERT OR IGNORE INTO treasury_accounts (id, code, display_name, is_active)
                 VALUES
                     ('10000000-0000-4000-8000-000000000001', 'OPN', 'حساب المكتب (OPN)', 1),
                     ('10000000-0000-4000-8000-000000000002', 'SDC', 'حساب الزبائن (SDC)', 1);
                 """,
                 """
-                CREATE TABLE ledger_entries (
+                CREATE TABLE IF NOT EXISTS ledger_entries (
                     id TEXT NOT NULL PRIMARY KEY,
                     treasury_account_id TEXT NOT NULL,
                     direction TEXT NOT NULL CHECK (direction IN ('Receipt', 'Disbursement')),
@@ -385,11 +385,11 @@ internal static class SqliteSchemaMigrator
                 );
                 """,
                 """
-                CREATE INDEX IX_ledger_entries_account_date
+                CREATE INDEX IF NOT EXISTS IX_ledger_entries_account_date
                     ON ledger_entries(treasury_account_id, occurred_on);
                 """,
                 """
-                CREATE INDEX IX_ledger_entries_account_status
+                CREATE INDEX IF NOT EXISTS IX_ledger_entries_account_status
                     ON ledger_entries(treasury_account_id, status);
                 """
             ])
