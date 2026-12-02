@@ -367,7 +367,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.HasOne(settlement => settlement.Deposit).WithOne(deposit => deposit.Settlement)
                 .HasForeignKey<DepositSettlementRecord>(settlement => settlement.DepositId)
                 .OnDelete(DeleteBehavior.Restrict);
-            entity.HasOne(settlement => settlement.TaxVerification).WithOne()
+            entity.HasOne(settlement => settlement.TaxVerification).WithOne(verification => verification.Settlement)
                 .HasForeignKey<DepositSettlementRecord>(settlement => settlement.TaxVerificationId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(settlement => settlement.DepositId)
