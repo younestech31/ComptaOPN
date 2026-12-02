@@ -214,7 +214,6 @@ public sealed class MainWindowViewModel : ObservableObject
             if (SetProperty(ref _fileSearchText, value))
             {
                 _filesView.Refresh();
-        await RefreshTreasuryReconciliationAsync();
             }
         }
     }
@@ -924,6 +923,7 @@ public sealed class MainWindowViewModel : ObservableObject
         (CloseSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
         (ArchiveSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
         _filesView.Refresh();
+        await RefreshTreasuryReconciliationAsync();
     }
 
     private async Task CreateTreasuryStatementAsync()
