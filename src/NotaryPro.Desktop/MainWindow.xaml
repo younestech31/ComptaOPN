@@ -591,6 +591,70 @@
 
                 <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
+                        <TextBlock Text="تسوية الوديعة — شيك الضريبة وشيك الصافي" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="يأخذ مبلغ الضريبة من وثيقة التحقق كما ورد دون حساب آلي. يُنشأ شيك الضريبة عند وجود دين موجب فقط، وشيك الصافي لصاحب الحق. ولا تُعد التسوية مكتملة حتى يثبت خصم جميع الشيكات من حساب الخزينة." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                        <TextBlock Text="{Binding DepositSettlementSummaryText}" TextWrapping="Wrap" Background="#F1F5F9" Foreground="{StaticResource TextBrush}" Padding="10" Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding SettlementDepositOptions}" DisplayMemberPath="DisplayText" SelectedValuePath="Id" SelectedValue="{Binding SelectedSettlementDepositId}" ToolTip="اختر وديعة تم التحقق منها" Margin="0,0,4,0" />
+                            <Button Grid.Column="1" Content="تحضير التسوية" Command="{Binding PrepareDepositSettlementCommand}" Margin="4,0" />
+                            <Button Grid.Column="2" Content="تحديث" Command="{Binding RefreshDepositSettlementsCommand}" Margin="4,0,0,0" />
+                        </Grid>
+                        <TextBlock Text="التسويات المحضّرة" FontWeight="SemiBold" />
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding DepositSettlementRows}" SelectedValuePath="Id" SelectedValue="{Binding SelectedDepositSettlementId, Mode=TwoWay}" MinHeight="90" MaxHeight="145" Margin="0,4,0,8">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="مرجع الوديعة" Binding="{Binding DepositReference}" Width="*" />
+                                <DataGridTextColumn Header="الأصل (دج)" Binding="{Binding OriginalAmountText}" Width="110" />
+                                <DataGridTextColumn Header="الضريبة (دج)" Binding="{Binding TaxAmountText}" Width="110" />
+                                <DataGridTextColumn Header="الصافي (دج)" Binding="{Binding NetAmountText}" Width="110" />
+                                <DataGridTextColumn Header="حالات الشيكات" Binding="{Binding ChequeStatusSummary}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="شيكات التسوية" FontWeight="SemiBold" />
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding DepositSettlementChequeRows}" SelectedValuePath="Id" SelectedValue="{Binding SelectedSettlementChequeId, Mode=TwoWay}" MinHeight="90" MaxHeight="145" Margin="0,4,0,8">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="النوع" Binding="{Binding ChequeTypeLabel}" Width="100" />
+                                <DataGridTextColumn Header="المستفيد" Binding="{Binding PayeeName}" Width="*" />
+                                <DataGridTextColumn Header="المبلغ (دج)" Binding="{Binding AmountText}" Width="110" />
+                                <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="110" />
+                                <DataGridTextColumn Header="رقم الشيك" Binding="{Binding ChequeNumber}" Width="130" />
+                                <DataGridTextColumn Header="مرجع الإثبات" Binding="{Binding EvidenceReference}" Width="140" />
+                                <DataGridTextColumn Header="ملاحظات" Binding="{Binding Notes}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="تسجيل حدث للشيك المحدد" FontWeight="SemiBold" />
+                        <Grid Margin="0,4,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding DepositSettlementChequeEventOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedSettlementChequeEventType}" Margin="0,0,4,0" />
+                            <DatePicker Grid.Column="1" SelectedDate="{Binding SettlementChequeEventDate}" Margin="4,0" />
+                            <TextBox Grid.Column="2" Text="{Binding SettlementChequeNumber, UpdateSourceTrigger=PropertyChanged}" ToolTip="رقم الشيك عند الإصدار" Margin="4,0" />
+                            <DatePicker Grid.Column="3" SelectedDate="{Binding SettlementChequeDate}" ToolTip="تاريخ الشيك عند الإصدار" Margin="4,0,0,0" />
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding SettlementClearingEntryOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedSettlementClearingEntryId}" ToolTip="قيد الدفع المرحّل عند صرف الشيك" Margin="0,0,4,0" />
+                            <TextBox Grid.Column="1" Text="{Binding SettlementChequeEvidenceReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع التسليم أو كشف الخصم أو الإثبات" Margin="4,0" />
+                            <TextBox Grid.Column="2" Text="{Binding SettlementChequeNotes, UpdateSourceTrigger=PropertyChanged}" ToolTip="سبب الإرجاع أو الرفض أو الإلغاء" Margin="4,0,0,0" />
+                        </Grid>
+                        <Button Content="حفظ حدث الشيك" Command="{Binding RecordSettlementChequeEventCommand}" HorizontalAlignment="Stretch" />
+                    </StackPanel>
+                </Border>
+
+                <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
                         <TextBlock Text="أدوار الأطراف في ملفات التوثيق" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
                         <TextBlock Text="الطرف الواحد يمكن أن يحمل أكثر من دور في الملف نفسه، ويمكن ربطه بملفات متعددة. لا يُفترض أن الزبون هو المودع أو صاحب الحق أو المستفيد." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
                         <Grid>
