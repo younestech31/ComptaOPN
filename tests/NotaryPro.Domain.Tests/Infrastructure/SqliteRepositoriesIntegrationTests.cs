@@ -12,6 +12,7 @@ namespace NotaryPro.Domain.Tests.Infrastructure;
 
 public sealed class SqliteRepositoriesIntegrationTests
 {
+    private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
     [Fact]
     public async Task Repositories_PersistFilesMovementsAndPartiesAcrossDatabaseReopen()
     {
@@ -28,14 +29,14 @@ public sealed class SqliteRepositoriesIntegrationTests
 
             using (var database = new SqliteOfficeDatabase(path, key))
             {
-                await database.InitializeAsync();
+                await database.InitializeAsync(CancellationToken);
 
                 var files = new SqliteOfficeFileRepository(database);
                 var movements = new SqliteCashMovementRepository(database);
                 var parties = new SqliteOfficePartyRepository(database);
 
                 var file = OfficeFile.Create("SYN-INT-001", "Synthetic integration file", openedOn, now);
-                await files.AddAsync(file);
+                await files.AddAsync(file, CancellationToken);
                 fileId = file.Id;
 
                 var movement = CashMovement.Create(
@@ -48,7 +49,7 @@ public sealed class SqliteRepositoriesIntegrationTests
                     "SYNTHETIC-RECEIPT",
                     "Synthetic test record only",
                     now);
-                await movements.AddAsync(movement);
+                await movements.AddAsync(movement, CancellationToken);
                 movementId = movement.Id;
 
                 var party = OfficeParty.Create(
@@ -56,34 +57,34 @@ public sealed class SqliteRepositoriesIntegrationTests
                     "Synthetic test party",
                     OfficePartyRole.Buyer,
                     now);
-                await parties.AddAsync(party);
+                await parties.AddAsync(party, CancellationToken);
                 partyId = party.Id;
 
-                var loadedFile = await files.GetByIdAsync(fileId);
+                var loadedFile = await files.GetByIdAsync(fileId, CancellationToken);
                 Assert.NotNull(loadedFile);
                 Assert.Equal(file.Reference, loadedFile.Reference);
                 Assert.Equal(file.Status, loadedFile.Status);
 
-                var loadedMovement = await movements.GetByIdAsync(movementId);
+                var loadedMovement = await movements.GetByIdAsync(movementId, CancellationToken);
                 Assert.NotNull(loadedMovement);
                 Assert.Equal(125075L, loadedMovement.Amount.Centimes);
                 Assert.Equal(MovementSettlementStatus.Pending, loadedMovement.SettlementStatus);
 
-                var loadedParty = Assert.Single(await parties.ListAsync());
+                var loadedParty = Assert.Single(await parties.ListAsync(CancellationToken));
                 Assert.Equal(partyId, loadedParty.Id);
             }
 
             using (var reopenedDatabase = new SqliteOfficeDatabase(path, key))
             {
-                await reopenedDatabase.InitializeAsync();
+                await reopenedDatabase.InitializeAsync(CancellationToken);
 
                 var files = new SqliteOfficeFileRepository(reopenedDatabase);
                 var movements = new SqliteCashMovementRepository(reopenedDatabase);
                 var parties = new SqliteOfficePartyRepository(reopenedDatabase);
 
-                var restoredFile = await files.GetByIdAsync(fileId);
-                var restoredMovement = await movements.GetByIdAsync(movementId);
-                var restoredParty = Assert.Single(await parties.ListAsync());
+                var restoredFile = await files.GetByIdAsync(fileId, CancellationToken);
+                var restoredMovement = await movements.GetByIdAsync(movementId, CancellationToken);
+                var restoredParty = Assert.Single(await parties.ListAsync(CancellationToken));
 
                 Assert.NotNull(restoredFile);
                 Assert.Equal("SYN-INT-001", restoredFile.Reference);
@@ -93,9 +94,9 @@ public sealed class SqliteRepositoriesIntegrationTests
                 Assert.Equal(partyId, restoredParty.Id);
 
                 restoredMovement.ConfirmSettlement("SYNTHETIC-PROOF-001", DateTimeOffset.UtcNow);
-                await movements.UpdateAsync(restoredMovement);
+                await movements.UpdateAsync(restoredMovement, CancellationToken);
 
-                var confirmed = await movements.GetByIdAsync(movementId);
+                var confirmed = await movements.GetByIdAsync(movementId, CancellationToken);
                 Assert.NotNull(confirmed);
                 Assert.Equal(MovementSettlementStatus.Confirmed, confirmed.SettlementStatus);
                 Assert.Equal("SYNTHETIC-PROOF-001", confirmed.SettlementNote);
@@ -104,9 +105,9 @@ public sealed class SqliteRepositoriesIntegrationTests
 
             using (var finalDatabase = new SqliteOfficeDatabase(path, key))
             {
-                await finalDatabase.InitializeAsync();
+                await finalDatabase.InitializeAsync(CancellationToken);
                 var movements = new SqliteCashMovementRepository(finalDatabase);
-                var finalMovement = await movements.GetByIdAsync(movementId);
+                var finalMovement = await movements.GetByIdAsync(movementId, CancellationToken);
 
                 Assert.NotNull(finalMovement);
                 Assert.Equal(MovementSettlementStatus.Confirmed, finalMovement.SettlementStatus);
@@ -127,16 +128,16 @@ public sealed class SqliteRepositoriesIntegrationTests
         try
         {
             using var database = new SqliteOfficeDatabase(path, key);
-            await database.InitializeAsync();
+            await database.InitializeAsync(CancellationToken);
 
             var repository = new SqliteOfficeFileRepository(database);
             var date = new DateOnly(2026, 12, 2);
             var now = DateTimeOffset.UtcNow;
 
-            await repository.AddAsync(OfficeFile.Create("SYN-DUP-001", "Synthetic A", date, now));
+            await repository.AddAsync(OfficeFile.Create("SYN-DUP-001", "Synthetic A", date, now), CancellationToken);
 
             await Assert.ThrowsAsync<DuplicateOfficeFileReferenceException>(() =>
-                repository.AddAsync(OfficeFile.Create("syn-dup-001", "Synthetic B", date, now)));
+                repository.AddAsync(OfficeFile.Create("syn-dup-001", "Synthetic B", date, now), CancellationToken));
         }
         finally
         {
@@ -162,12 +163,12 @@ public sealed class SqliteRepositoriesIntegrationTests
             Guid fileId;
             using (var database = new SqliteOfficeDatabase(sourcePath, key))
             {
-                await database.InitializeAsync();
+                await database.InitializeAsync(CancellationToken);
 
                 var files = new SqliteOfficeFileRepository(database);
                 var movements = new SqliteCashMovementRepository(database);
                 var file = OfficeFile.Create("SYN-BACKUP-001", "Synthetic backup file", date, now);
-                await files.AddAsync(file);
+                await files.AddAsync(file, CancellationToken);
                 fileId = file.Id;
 
                 var movement = CashMovement.Create(
@@ -180,9 +181,9 @@ public sealed class SqliteRepositoriesIntegrationTests
                     "SYNTHETIC-BACKUP-RECEIPT",
                     "Synthetic backup test only",
                     now);
-                await movements.AddAsync(movement);
+                await movements.AddAsync(movement, CancellationToken);
 
-                var backup = await database.CreateEncryptedBackupAsync(backupPath);
+                var backup = await database.CreateEncryptedBackupAsync(backupPath, CancellationToken);
 
                 Assert.Equal(backupPath, backup.FilePath);
                 Assert.True(File.Exists(backupPath));
@@ -200,16 +201,16 @@ public sealed class SqliteRepositoriesIntegrationTests
 
             using (var restored = new SqliteOfficeDatabase(backupPath, key))
             {
-                await restored.InitializeAsync();
+                await restored.InitializeAsync(CancellationToken);
 
                 var files = new SqliteOfficeFileRepository(restored);
                 var movements = new SqliteCashMovementRepository(restored);
 
-                var copiedFile = await files.GetByIdAsync(fileId);
+                var copiedFile = await files.GetByIdAsync(fileId, CancellationToken);
                 Assert.NotNull(copiedFile);
                 Assert.Equal("SYN-BACKUP-001", copiedFile.Reference);
 
-                var copiedMovement = Assert.Single(await movements.ListRecentAsync(10));
+                var copiedMovement = Assert.Single(await movements.ListRecentAsync(10, CancellationToken));
                 Assert.Equal(98765L, copiedMovement.Amount.Centimes);
                 Assert.Equal("SYNTHETIC-BACKUP-RECEIPT", copiedMovement.Reference);
             }
@@ -250,13 +251,13 @@ public sealed class SqliteRepositoriesIntegrationTests
             Guid sourceFileId;
             using (var source = new SqliteOfficeDatabase(sourcePath, key))
             {
-                await source.InitializeAsync();
+                await source.InitializeAsync(CancellationToken);
                 var files = new SqliteOfficeFileRepository(source);
                 var movements = new SqliteCashMovementRepository(source);
 
                 var sourceFile = OfficeFile.Create(
                     "SYN-RESTORE-SOURCE", "Synthetic source record", date, now);
-                await files.AddAsync(sourceFile);
+                await files.AddAsync(sourceFile, CancellationToken);
                 sourceFileId = sourceFile.Id;
 
                 await movements.AddAsync(CashMovement.Create(
@@ -270,13 +271,13 @@ public sealed class SqliteRepositoriesIntegrationTests
                     "Synthetic restore test only",
                     now));
 
-                await source.CreateEncryptedBackupAsync(backupPath);
+                await source.CreateEncryptedBackupAsync(backupPath, CancellationToken);
             }
 
             Guid previousFileId;
             using (var destination = new SqliteOfficeDatabase(destinationPath, key))
             {
-                await destination.InitializeAsync();
+                await destination.InitializeAsync(CancellationToken);
                 var files = new SqliteOfficeFileRepository(destination);
                 var previousFile = OfficeFile.Create(
                     "SYN-RESTORE-OLD", "Synthetic previous record", date, now);
@@ -289,14 +290,14 @@ public sealed class SqliteRepositoriesIntegrationTests
 
             await Assert.ThrowsAsync<SqliteException>(() =>
                 SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
-                    backupPath, destinationPath, "Wrong-Synthetic-Restore-Key-2026"));
+                    backupPath, destinationPath, "Wrong-Synthetic-Restore-Key-2026", CancellationToken));
 
             Assert.Equal(
                 previousDatabaseHash,
                 Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(destinationPath))));
 
             var restore = await SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
-                backupPath, destinationPath, key);
+                backupPath, destinationPath, key, CancellationToken);
 
             Assert.Equal(destinationPath, restore.DatabasePath);
             Assert.NotNull(restore.PreservedPreviousDatabasePath);
@@ -312,16 +313,16 @@ public sealed class SqliteRepositoriesIntegrationTests
 
             using (var restored = new SqliteOfficeDatabase(destinationPath, key))
             {
-                await restored.InitializeAsync();
+                await restored.InitializeAsync(CancellationToken);
                 var files = new SqliteOfficeFileRepository(restored);
                 var movements = new SqliteCashMovementRepository(restored);
 
-                var restoredFile = await files.GetByIdAsync(sourceFileId);
+                var restoredFile = await files.GetByIdAsync(sourceFileId, CancellationToken);
                 Assert.NotNull(restoredFile);
                 Assert.Equal("SYN-RESTORE-SOURCE", restoredFile.Reference);
                 Assert.Null(await files.GetByIdAsync(previousFileId));
 
-                var movement = Assert.Single(await movements.ListRecentAsync(10));
+                var movement = Assert.Single(await movements.ListRecentAsync(10, CancellationToken));
                 Assert.Equal(43210L, movement.Amount.Centimes);
                 Assert.Equal("SYNTHETIC-RESTORE-RECEIPT", movement.Reference);
             }
@@ -329,9 +330,9 @@ public sealed class SqliteRepositoriesIntegrationTests
             using (var previous = new SqliteOfficeDatabase(
                        restore.PreservedPreviousDatabasePath!, key))
             {
-                await previous.InitializeAsync();
+                await previous.InitializeAsync(CancellationToken);
                 var files = new SqliteOfficeFileRepository(previous);
-                var oldFile = await files.GetByIdAsync(previousFileId);
+                var oldFile = await files.GetByIdAsync(previousFileId, CancellationToken);
                 Assert.NotNull(oldFile);
                 Assert.Equal("SYN-RESTORE-OLD", oldFile.Reference);
                 Assert.Null(await files.GetByIdAsync(sourceFileId));
