@@ -1,0 +1,198 @@
+using NotaryPro.Application.Abstractions;
+using NotaryPro.Application.Workspace;
+using NotaryPro.Domain.Files;
+using NotaryPro.Domain.Parties;
+using NotaryPro.Domain.Treasury;
+using NotaryPro.Domain.ValueObjects;
+using NotaryPro.Infrastructure.Persistence;
+
+namespace NotaryPro.Domain.Tests.Infrastructure;
+
+public sealed class OfficeDepositTests
+{
+    private const string Key = "Synthetic-Only-Office-Deposits-Key-2026";
+    private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Deposit_StoresOriginalAmountAndIndependentRoles_WithoutPostingLedgerMovement()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+            var clock = new FixedClock(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
+            var partyRepository = new SqliteSdcClientSubledgerRepository(database);
+
+            var depositor = Party.Create("Synthetic Depositor", PartyType.Individual, null, clock.UtcNow);
+            var rightsHolder = Party.Create("Synthetic Rights Holder", PartyType.Individual, null, clock.UtcNow);
+            var beneficiary = Party.Create("Synthetic Beneficiary", PartyType.Organization, null, clock.UtcNow);
+            await partyRepository.AddPartyAsync(depositor, CancellationToken);
+            await partyRepository.AddPartyAsync(rightsHolder, CancellationToken);
+            await partyRepository.AddPartyAsync(beneficiary, CancellationToken);
+
+            var officeFile = OfficeFile.Create(
+                "SYN-DEPOSIT-FILE-001", "Synthetic deposit file",
+                new DateOnly(2026, 12, 2), clock.UtcNow);
+            await new SqliteOfficeFileRepository(database).AddAsync(officeFile, CancellationToken);
+
+            var opnLedger = new OpnLedgerService(new SqliteOpnLedgerRepository(database), clock);
+            var sdcLedger = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
+            var service = new OfficeDepositService(
+                new SqliteOfficeDepositRepository(database), clock);
+
+            Assert.Equal(Money.Zero, await opnLedger.GetPostedBalanceAsync(CancellationToken));
+            Assert.Equal(Money.Zero, await sdcLedger.GetPostedBalanceAsync(CancellationToken));
+
+            var deposit = await service.RegisterDepositAsync(
+                TreasuryAccountCode.SDC,
+                officeFile.Id,
+                depositor.Id,
+                rightsHolder.Id,
+                beneficiary.Id,
+                Money.FromDinars(325000m),
+                new DateOnly(2026, 11, 28),
+                "SYN-DEPOSIT-REF-001",
+                "Synthetic deposit pending tax verification",
+                CancellationToken);
+
+            Assert.Equal(Money.FromDinars(325000m), deposit.OriginalAmount);
+            Assert.Equal(depositor.Id, deposit.DepositorPartyId);
+            Assert.Equal(rightsHolder.Id, deposit.RightsHolderPartyId);
+            Assert.Equal(beneficiary.Id, deposit.BeneficiaryPartyId);
+            Assert.Equal(OfficeDepositStatus.PendingTaxVerification, deposit.Status);
+
+            Assert.Equal(Money.Zero, await opnLedger.GetPostedBalanceAsync(CancellationToken));
+            Assert.Equal(Money.Zero, await sdcLedger.GetPostedBalanceAsync(CancellationToken));
+
+            var roles = await new SqlitePartyFileRoleRepository(database)
+                .ListByFileAsync(officeFile.Id, CancellationToken);
+            Assert.Contains(roles, item => item.PartyId == depositor.Id && item.Role == PartyFileRoleType.Depositor);
+            Assert.Contains(roles, item => item.PartyId == rightsHolder.Id && item.Role == PartyFileRoleType.RightsHolder);
+            Assert.Contains(roles, item => item.PartyId == beneficiary.Id && item.Role == PartyFileRoleType.Beneficiary);
+
+            var stored = await service.GetAsync(deposit.Id, CancellationToken);
+            Assert.NotNull(stored);
+            Assert.Equal(deposit.Id, stored.Id);
+            Assert.Equal(deposit.OriginalAmount, stored.OriginalAmount);
+            Assert.Equal(deposit.Status, stored.Status);
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
+    public async Task Deposit_RejectsDuplicateReferencePerAccount_ButAllowsSameReferenceInOtherAccount()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+            var clock = new FixedClock(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
+            var partyRepository = new SqliteSdcClientSubledgerRepository(database);
+            var depositor = Party.Create("Synthetic Reused Party", PartyType.Individual, null, clock.UtcNow);
+            var rightsHolder = Party.Create("Synthetic Rights Party", PartyType.Individual, null, clock.UtcNow);
+            await partyRepository.AddPartyAsync(depositor, CancellationToken);
+            await partyRepository.AddPartyAsync(rightsHolder, CancellationToken);
+            var officeFile = OfficeFile.Create(
+                "SYN-DEPOSIT-FILE-002", "Synthetic deposit file 2",
+                new DateOnly(2026, 12, 2), clock.UtcNow);
+            await new SqliteOfficeFileRepository(database).AddAsync(officeFile, CancellationToken);
+            var service = new OfficeDepositService(
+                new SqliteOfficeDepositRepository(database), clock);
+
+            await service.RegisterDepositAsync(
+                TreasuryAccountCode.SDC, officeFile.Id, depositor.Id, rightsHolder.Id, null,
+                Money.FromDinars(1000m), new DateOnly(2026, 12, 2),
+                "SYN-SHARED-REF", null, CancellationToken);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.RegisterDepositAsync(
+                    TreasuryAccountCode.SDC, officeFile.Id, depositor.Id, rightsHolder.Id, null,
+                    Money.FromDinars(500m), new DateOnly(2026, 12, 2),
+                    "syn-shared-ref", null, CancellationToken));
+
+            var opnDeposit = await service.RegisterDepositAsync(
+                TreasuryAccountCode.OPN, officeFile.Id, depositor.Id, rightsHolder.Id, null,
+                Money.FromDinars(500m), new DateOnly(2026, 12, 2),
+                "SYN-SHARED-REF", null, CancellationToken);
+            Assert.Equal(OfficeDepositStatus.PendingTaxVerification, opnDeposit.Status);
+            Assert.Equal(2, (await service.ListAsync(CancellationToken)).Count);
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
+    public async Task Deposit_RejectsZeroAmountAndUnknownPartyReferences()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+            var clock = new FixedClock(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
+            var partyRepository = new SqliteSdcClientSubledgerRepository(database);
+            var depositor = Party.Create("Synthetic Valid Depositor", PartyType.Individual, null, clock.UtcNow);
+            var rightsHolder = Party.Create("Synthetic Valid Rights Holder", PartyType.Individual, null, clock.UtcNow);
+            await partyRepository.AddPartyAsync(depositor, CancellationToken);
+            await partyRepository.AddPartyAsync(rightsHolder, CancellationToken);
+            var officeFile = OfficeFile.Create(
+                "SYN-DEPOSIT-FILE-003", "Synthetic deposit file 3",
+                new DateOnly(2026, 12, 2), clock.UtcNow);
+            await new SqliteOfficeFileRepository(database).AddAsync(officeFile, CancellationToken);
+            var service = new OfficeDepositService(
+                new SqliteOfficeDepositRepository(database), clock);
+
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                service.RegisterDepositAsync(
+                    TreasuryAccountCode.SDC, officeFile.Id, depositor.Id, rightsHolder.Id, null,
+                    Money.Zero, new DateOnly(2026, 12, 2),
+                    "SYN-ZERO-DEPOSIT", null, CancellationToken));
+
+            await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+                service.RegisterDepositAsync(
+                    TreasuryAccountCode.SDC, officeFile.Id, Guid.NewGuid(), rightsHolder.Id, null,
+                    Money.FromDinars(100m), new DateOnly(2026, 12, 2),
+                    "SYN-UNKNOWN-DEPOSITOR", null, CancellationToken));
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    private static string NewDatabasePath() =>
+        Path.Combine(Path.GetTempPath(), "ComptaOPN-OfficeDeposit-Tests", Guid.NewGuid().ToString("N"), "office.db");
+
+    private static void DeleteDatabaseFiles(string path)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            return;
+
+        foreach (var suffix in new[] { string.Empty, "-wal", "-shm" })
+        {
+            var file = path + suffix;
+            if (File.Exists(file))
+                File.Delete(file);
+        }
+
+        Directory.Delete(directory, recursive: false);
+        var parent = Path.GetDirectoryName(directory);
+        if (!string.IsNullOrWhiteSpace(parent)
+            && Directory.Exists(parent)
+            && !Directory.EnumerateFileSystemEntries(parent).Any())
+            Directory.Delete(parent);
+    }
+
+    private sealed class FixedClock(DateTimeOffset utcNow) : IClock
+    {
+        public DateTimeOffset UtcNow { get; } = utcNow;
+    }
+}
