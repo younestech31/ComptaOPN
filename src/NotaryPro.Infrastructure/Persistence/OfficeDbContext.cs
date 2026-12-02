@@ -281,6 +281,9 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasForeignKey(entry => new { entry.SourceLedgerEntryId, entry.TreasuryAccountId })
                 .HasPrincipalKey(source => new { source.Id, source.TreasuryAccountId })
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<SdcClientLedgerEntryRecord>().WithMany()
+                .HasForeignKey(entry => entry.ReversesEntryId)
+                .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(entry => new { entry.PartyId, entry.OccurredOn, entry.RecordedAtUtcUnixMs })
                 .HasDatabaseName("IX_sdc_client_ledger_entries_party_date");
             entity.HasIndex(entry => entry.SourceLedgerEntryId)
