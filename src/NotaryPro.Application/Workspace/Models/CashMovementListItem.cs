@@ -13,6 +13,7 @@ public sealed record CashMovementListItem(
     Money Amount,
     DateOnly OccurredOn,
     string? Reference,
+    string? Notes,
     MovementSettlementStatus SettlementStatus,
     string? SettlementNote,
     DateTimeOffset? SettledAtUtc,

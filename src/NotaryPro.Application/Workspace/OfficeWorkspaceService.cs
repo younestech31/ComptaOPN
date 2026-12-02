@@ -101,9 +101,9 @@ public sealed class OfficeWorkspaceService(
         CancellationToken cancellationToken = default)
     {
         var movement = await GetRequiredMovementAsync(movementId, cancellationToken);
+        var file = await GetRequiredFileAsync(movement.OfficeFileId, cancellationToken);
         movement.ConfirmSettlement(evidenceReference, clock.UtcNow);
         await movements.UpdateAsync(movement, cancellationToken);
-        var file = await GetRequiredFileAsync(movement.OfficeFileId, cancellationToken);
         return ToListItem(movement, file.Reference);
     }
 
@@ -113,9 +113,9 @@ public sealed class OfficeWorkspaceService(
         CancellationToken cancellationToken = default)
     {
         var movement = await GetRequiredMovementAsync(movementId, cancellationToken);
+        var file = await GetRequiredFileAsync(movement.OfficeFileId, cancellationToken);
         movement.RejectSettlement(reason, clock.UtcNow);
         await movements.UpdateAsync(movement, cancellationToken);
-        var file = await GetRequiredFileAsync(movement.OfficeFileId, cancellationToken);
         return ToListItem(movement, file.Reference);
     }
 
@@ -144,6 +144,6 @@ public sealed class OfficeWorkspaceService(
         new(
             movement.Id, movement.OfficeFileId, officeFileReference, movement.Kind, movement.PaymentMethod,
             movement.FundPool,
-            movement.Amount, movement.OccurredOn, movement.Reference,
+            movement.Amount, movement.OccurredOn, movement.Reference, movement.Notes,
             movement.SettlementStatus, movement.SettlementNote, movement.SettledAtUtc, movement.RecordedAtUtc);
 }

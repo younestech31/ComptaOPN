@@ -148,8 +148,10 @@
                                     <DataGridTextColumn Header="وسيلة الدفع" Binding="{Binding PaymentMethodLabel}" Width="120" />
                                     <DataGridTextColumn Header="تصنيف الأموال" Binding="{Binding FundPoolLabel}" Width="125" />
                                     <DataGridTextColumn Header="المبلغ (دج)" Binding="{Binding AmountText}" Width="120" />
+                                    <DataGridTextColumn Header="مرجع المستند" Binding="{Binding DocumentReference}" Width="140" />
+                                    <DataGridTextColumn Header="ملاحظات الحركة" Binding="{Binding Notes}" Width="180" />
                                     <DataGridTextColumn Header="حالة التسوية" Binding="{Binding SettlementStatusLabel}" Width="130" />
-                                    <DataGridTextColumn Header="مرجع / سبب" Binding="{Binding SettlementNote}" Width="150" />
+                                    <DataGridTextColumn Header="مرجع الإثبات / سبب الرفض" Binding="{Binding SettlementNote}" Width="180" />
                                 </DataGrid.Columns>
                             </DataGrid>
                         </StackPanel>
@@ -170,10 +172,14 @@
                             <ComboBox ItemsSource="{Binding PaymentMethodOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedPaymentMethod}" />
                             <TextBlock Text="تصنيف الأموال" FontSize="12" FontWeight="SemiBold" />
                             <ComboBox ItemsSource="{Binding FundPoolOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedFundPool}" />
+                            <TextBlock Text="تاريخ الحركة" FontSize="12" FontWeight="SemiBold" />
+                            <DatePicker SelectedDate="{Binding MovementDate, UpdateSourceTrigger=PropertyChanged}" />
                             <TextBlock Text="المبلغ بالدينار" FontSize="12" FontWeight="SemiBold" />
                             <TextBox Text="{Binding MovementAmountText, UpdateSourceTrigger=PropertyChanged}" />
                             <TextBlock Text="مرجع المستند (اختياري)" FontSize="12" FontWeight="SemiBold" />
                             <TextBox Text="{Binding MovementReference, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="ملاحظات (اختياري)" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding MovementNotes, UpdateSourceTrigger=PropertyChanged}" />
                             <Button Content="تسجيل الحركة" Command="{Binding RegisterMovementCommand}" HorizontalAlignment="Stretch" />
                         </StackPanel>
                     </Border>

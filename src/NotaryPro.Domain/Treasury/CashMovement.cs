@@ -87,8 +87,9 @@ public sealed class CashMovement
     public void ConfirmSettlement(string evidenceReference, DateTimeOffset confirmedAtUtc)
     {
         EnsurePending();
-        SettlementNote = NormalizeRequired(evidenceReference, nameof(evidenceReference), 160);
         EnsureValidTimestamp(confirmedAtUtc, nameof(confirmedAtUtc));
+        var normalizedReference = NormalizeRequired(evidenceReference, nameof(evidenceReference), 160);
+        SettlementNote = normalizedReference;
         SettlementStatus = MovementSettlementStatus.Confirmed;
         SettledAtUtc = confirmedAtUtc.ToUniversalTime();
     }
@@ -96,8 +97,9 @@ public sealed class CashMovement
     public void RejectSettlement(string reason, DateTimeOffset rejectedAtUtc)
     {
         EnsurePending();
-        SettlementNote = NormalizeRequired(reason, nameof(reason), 300);
         EnsureValidTimestamp(rejectedAtUtc, nameof(rejectedAtUtc));
+        var normalizedReason = NormalizeRequired(reason, nameof(reason), 300);
+        SettlementNote = normalizedReason;
         SettlementStatus = MovementSettlementStatus.Rejected;
         SettledAtUtc = rejectedAtUtc.ToUniversalTime();
     }

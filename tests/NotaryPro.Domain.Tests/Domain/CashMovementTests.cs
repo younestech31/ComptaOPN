@@ -85,6 +85,36 @@ public sealed class CashMovementTests
     }
 
     [Fact]
+    public void ConfirmSettlement_InvalidTimestampDoesNotPartiallyMutateMovement()
+    {
+        var movement = CashMovement.Create(
+            Guid.NewGuid(), MovementKind.Receipt, PaymentMethod.Cash, FundPool.Office,
+            Money.FromDinars(10m), new DateOnly(2026, 12, 2), null, null, DateTimeOffset.UtcNow);
+
+        Assert.Throws<ArgumentException>(() =>
+            movement.ConfirmSettlement("REF-VALID", DateTimeOffset.MinValue));
+
+        Assert.Equal(MovementSettlementStatus.Pending, movement.SettlementStatus);
+        Assert.Null(movement.SettlementNote);
+        Assert.Null(movement.SettledAtUtc);
+    }
+
+    [Fact]
+    public void RejectSettlement_InvalidTimestampDoesNotPartiallyMutateMovement()
+    {
+        var movement = CashMovement.Create(
+            Guid.NewGuid(), MovementKind.Expense, PaymentMethod.Cash, FundPool.Office,
+            Money.FromDinars(10m), new DateOnly(2026, 12, 2), null, null, DateTimeOffset.UtcNow);
+
+        Assert.Throws<ArgumentException>(() =>
+            movement.RejectSettlement("سبب صالح", DateTimeOffset.MinValue));
+
+        Assert.Equal(MovementSettlementStatus.Pending, movement.SettlementStatus);
+        Assert.Null(movement.SettlementNote);
+        Assert.Null(movement.SettledAtUtc);
+    }
+
+    [Fact]
     public void Create_RejectsUndefinedFundPool()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => CashMovement.Create(

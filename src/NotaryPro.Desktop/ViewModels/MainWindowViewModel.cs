@@ -26,6 +26,8 @@ public sealed class MainWindowViewModel : ObservableObject
     private OfficePartyRole _selectedPartyRole = OfficePartyRole.Other;
     private string _movementAmountText = string.Empty;
     private string _movementReference = string.Empty;
+    private string _movementNotes = string.Empty;
+    private DateTime? _movementDate = DateTime.Today;
     private string _partyFullName = string.Empty;
     private string _fileSearchText = string.Empty;
     private Guid? _selectedMovementId;
@@ -200,6 +202,18 @@ public sealed class MainWindowViewModel : ObservableObject
         set => SetProperty(ref _movementReference, value);
     }
 
+    public string MovementNotes
+    {
+        get => _movementNotes;
+        set => SetProperty(ref _movementNotes, value);
+    }
+
+    public DateTime? MovementDate
+    {
+        get => _movementDate;
+        set => SetProperty(ref _movementDate, value);
+    }
+
     public string PartyFullName
     {
         get => _partyFullName;
@@ -366,6 +380,12 @@ public sealed class MainWindowViewModel : ObservableObject
                 return;
             }
 
+            if (MovementDate is null)
+            {
+                StatusMessage = "حدد تاريخ الحركة.";
+                return;
+            }
+
             if (!TryParseAmount(MovementAmountText, out var amount))
             {
                 StatusMessage = "أدخل مبلغاً صحيحاً بالدينار، بحد أقصى منزلتين عشريتين.";
@@ -379,12 +399,13 @@ public sealed class MainWindowViewModel : ObservableObject
                     SelectedPaymentMethod,
                     SelectedFundPool,
                     amount,
-                    DateOnly.FromDateTime(DateTime.Today),
+                    DateOnly.FromDateTime(MovementDate.Value),
                     MovementReference,
-                    null));
+                    MovementNotes));
 
             MovementAmountText = string.Empty;
             MovementReference = string.Empty;
+            MovementNotes = string.Empty;
             await RefreshAsync();
             StatusMessage = $"تم تسجيل الحركة {movement.Id.ToString("N")[..8]} كإدخال تجريبي غير مؤكد.";
         }
@@ -501,8 +522,10 @@ public sealed class MainWindowViewModel : ObservableObject
                 GetPaymentMethodLabel(movement.PaymentMethod),
                 GetFundPoolLabel(movement.FundPool),
                 movement.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                movement.Reference ?? "—",
+                movement.Notes ?? "—",
                 GetSettlementStatusLabel(movement.SettlementStatus),
-                movement.SettlementNote));
+                movement.SettlementNote ?? "—"));
         }
 
         if (SelectedMovementId is null || Movements.All(movement => movement.Id != SelectedMovementId))
@@ -588,5 +611,5 @@ public sealed class MainWindowViewModel : ObservableObject
 
 public sealed record ChoiceItem<T>(T Value, string Label);
 public sealed record OfficeFileRow(Guid Id, string Reference, string Title, string OpenedOnText, string StatusLabel);
-public sealed record MovementRow(Guid Id, string OccurredOnText, string OfficeFileReference, string KindLabel, string PaymentMethodLabel, string FundPoolLabel, string AmountText, string SettlementStatusLabel, string? SettlementNote);
+public sealed record MovementRow(Guid Id, string OccurredOnText, string OfficeFileReference, string KindLabel, string PaymentMethodLabel, string FundPoolLabel, string AmountText, string DocumentReference, string Notes, string SettlementStatusLabel, string SettlementNote);
 public sealed record PartyRow(string OfficeFileReference, string FullName, string RoleLabel);
