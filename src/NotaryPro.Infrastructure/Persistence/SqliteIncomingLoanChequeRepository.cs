@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using NotaryPro.Application.Abstractions;
+using NotaryPro.Domain.Parties;
 using NotaryPro.Domain.Treasury;
 using NotaryPro.Domain.ValueObjects;
 
