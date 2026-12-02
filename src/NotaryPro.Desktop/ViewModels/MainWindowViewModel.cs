@@ -28,6 +28,8 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _movementReference = string.Empty;
     private string _partyFullName = string.Empty;
     private string _fileSearchText = string.Empty;
+    private Guid? _selectedMovementId;
+    private string _settlementNoteText = string.Empty;
     private string _statusMessage = "جارٍ تحميل بيانات العرض التجريبية...";
     private int _totalFiles;
     private int _openFiles;
@@ -44,6 +46,8 @@ public sealed class MainWindowViewModel : ObservableObject
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         CloseSelectedFileCommand = new AsyncRelayCommand(CloseSelectedFileAsync, CanCloseSelectedFile);
         ArchiveSelectedFileCommand = new AsyncRelayCommand(ArchiveSelectedFileAsync, CanArchiveSelectedFile);
+        ConfirmSettlementCommand = new AsyncRelayCommand(ConfirmSettlementAsync, CanSettleSelectedMovement);
+        RejectSettlementCommand = new AsyncRelayCommand(RejectSettlementAsync, CanSettleSelectedMovement);
         _filesView = new ListCollectionView(Files);
         _filesView.Filter = FilterFile;
 
@@ -95,6 +99,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand RefreshCommand { get; }
     public ICommand CloseSelectedFileCommand { get; }
     public ICommand ArchiveSelectedFileCommand { get; }
+    public ICommand ConfirmSettlementCommand { get; }
+    public ICommand RejectSettlementCommand { get; }
 
     public string NewFileReference
     {
@@ -137,6 +143,25 @@ public sealed class MainWindowViewModel : ObservableObject
                 _filesView.Refresh();
             }
         }
+    }
+
+    public Guid? SelectedMovementId
+    {
+        get => _selectedMovementId;
+        set
+        {
+            if (SetProperty(ref _selectedMovementId, value))
+            {
+                (ConfirmSettlementCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+                (RejectSettlementCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    public string SettlementNoteText
+    {
+        get => _settlementNoteText;
+        set => SetProperty(ref _settlementNoteText, value);
     }
 
     public MovementKind SelectedMovementKind
@@ -369,6 +394,52 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private bool CanSettleSelectedMovement() =>
+        SelectedMovementId is Guid id
+        && Movements.Any(movement => movement.Id == id && movement.SettlementStatusLabel == "مسجل وغير مؤكد");
+
+    private async Task ConfirmSettlementAsync()
+    {
+        if (SelectedMovementId is not Guid id)
+        {
+            StatusMessage = "اختر حركة من الجدول أولاً.";
+            return;
+        }
+
+        try
+        {
+            var movement = await _workspace.ConfirmSettlementAsync(id, SettlementNoteText);
+            SettlementNoteText = string.Empty;
+            await RefreshAsync();
+            StatusMessage = $"تم تأكيد الحركة يدوياً. مرجع الإثبات: {movement.SettlementNote}";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تأكيد الحركة: {exception.Message}";
+        }
+    }
+
+    private async Task RejectSettlementAsync()
+    {
+        if (SelectedMovementId is not Guid id)
+        {
+            StatusMessage = "اختر حركة من الجدول أولاً.";
+            return;
+        }
+
+        try
+        {
+            var movement = await _workspace.RejectSettlementAsync(id, SettlementNoteText);
+            SettlementNoteText = string.Empty;
+            await RefreshAsync();
+            StatusMessage = $"تم رفض تسوية الحركة. السبب: {movement.SettlementNote}";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر رفض التسوية: {exception.Message}";
+        }
+    }
+
     private async Task AddPartyAsync()
     {
         try
@@ -423,14 +494,23 @@ public sealed class MainWindowViewModel : ObservableObject
         foreach (var movement in movements)
         {
             Movements.Add(new MovementRow(
+                movement.Id,
                 movement.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
                 movement.OfficeFileReference,
                 movement.Kind == MovementKind.Receipt ? "مقبوض" : "مصروف",
                 GetPaymentMethodLabel(movement.PaymentMethod),
                 GetFundPoolLabel(movement.FundPool),
                 movement.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
-                movement.IsSettlementConfirmed ? "مؤكد يدوياً" : "غير مؤكد"));
+                GetSettlementStatusLabel(movement.SettlementStatus),
+                movement.SettlementNote));
         }
+
+        if (SelectedMovementId is null || Movements.All(movement => movement.Id != SelectedMovementId))
+        {
+            SelectedMovementId = Movements.FirstOrDefault()?.Id;
+        }
+        (ConfirmSettlementCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+        (RejectSettlementCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
 
         Parties.Clear();
         foreach (var party in parties)
@@ -464,6 +544,15 @@ public sealed class MainWindowViewModel : ObservableObject
             || decimal.TryParse(raw, styles, CultureInfo.GetCultureInfo("fr-FR"), out amount)
             || decimal.TryParse(raw, styles, CultureInfo.InvariantCulture, out amount);
     }
+
+    private static string GetSettlementStatusLabel(MovementSettlementStatus status) =>
+        status switch
+        {
+            MovementSettlementStatus.Pending => "مسجل وغير مؤكد",
+            MovementSettlementStatus.Confirmed => "مؤكد يدوياً",
+            MovementSettlementStatus.Rejected => "مرفوض",
+            _ => "غير معروف"
+        };
 
     private static string GetFundPoolLabel(FundPool fundPool) =>
         fundPool switch
@@ -499,5 +588,5 @@ public sealed class MainWindowViewModel : ObservableObject
 
 public sealed record ChoiceItem<T>(T Value, string Label);
 public sealed record OfficeFileRow(Guid Id, string Reference, string Title, string OpenedOnText, string StatusLabel);
-public sealed record MovementRow(string OccurredOnText, string OfficeFileReference, string KindLabel, string PaymentMethodLabel, string FundPoolLabel, string AmountText, string SettlementLabel);
+public sealed record MovementRow(Guid Id, string OccurredOnText, string OfficeFileReference, string KindLabel, string PaymentMethodLabel, string FundPoolLabel, string AmountText, string SettlementStatusLabel, string? SettlementNote);
 public sealed record PartyRow(string OfficeFileReference, string FullName, string RoleLabel);

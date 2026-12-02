@@ -101,6 +101,13 @@
                                     <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="90" />
                                 </DataGrid.Columns>
                             </DataGrid>
+                            <TextBlock Text="تأكيد أو رفض التسوية يدوياً" FontSize="12" FontWeight="SemiBold" Margin="0,12,0,0" />
+                            <TextBox Text="{Binding SettlementNoteText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="مرجع إثبات التحصيل/الدفع أو سبب الرفض" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="تأكيد التحصيل / الدفع" Command="{Binding ConfirmSettlementCommand}" Margin="0,0,8,0" />
+                                <Button Content="رفض التسوية" Command="{Binding RejectSettlementCommand}" Background="#9B3A3A" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -129,7 +136,11 @@
                         <StackPanel>
                             <TextBlock Text="آخر الحركات" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
                             <TextBlock Text="إدخالات أولية وليست قيوداً محاسبية معتمدة أو مبالغ محصلة" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,12" />
-                            <DataGrid ItemsSource="{Binding Movements}" MinHeight="230" MaxHeight="300">
+                            <DataGrid ItemsSource="{Binding Movements}"
+                                      SelectedValuePath="Id"
+                                      SelectedValue="{Binding SelectedMovementId, Mode=TwoWay}"
+                                      MinHeight="230"
+                                      MaxHeight="300">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredOnText}" Width="100" />
                                     <DataGridTextColumn Header="الملف" Binding="{Binding OfficeFileReference}" Width="130" />
@@ -137,7 +148,8 @@
                                     <DataGridTextColumn Header="وسيلة الدفع" Binding="{Binding PaymentMethodLabel}" Width="120" />
                                     <DataGridTextColumn Header="تصنيف الأموال" Binding="{Binding FundPoolLabel}" Width="125" />
                                     <DataGridTextColumn Header="المبلغ (دج)" Binding="{Binding AmountText}" Width="120" />
-                                    <DataGridTextColumn Header="الحالة" Binding="{Binding SettlementLabel}" Width="100" />
+                                    <DataGridTextColumn Header="حالة التسوية" Binding="{Binding SettlementStatusLabel}" Width="130" />
+                                    <DataGridTextColumn Header="مرجع / سبب" Binding="{Binding SettlementNote}" Width="150" />
                                 </DataGrid.Columns>
                             </DataGrid>
                         </StackPanel>
