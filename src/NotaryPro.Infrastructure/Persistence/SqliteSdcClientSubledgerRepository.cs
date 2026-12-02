@@ -139,6 +139,14 @@ public sealed class SqliteSdcClientSubledgerRepository(
             if (source.Status != LedgerEntryStatus.Posted || source.Direction != LedgerDirection.Receipt)
                 throw new InvalidOperationException("Only posted SDC receipts can be held.");
 
+            var duplicateHold = await context.SdcAllocationHolds.AsNoTracking()
+                .AnyAsync(item => item.SourceLedgerEntryId == source.Id
+                    && item.AmountCentimes == hold.Amount.Centimes
+                    && item.Reason == hold.Reason
+                    && item.CreatedAtUtcUnixMs == hold.CreatedAtUtc.ToUnixTimeMilliseconds(), token);
+            if (duplicateHold)
+                throw new InvalidOperationException("An identical hold already exists for this source movement.");
+
             var clientEntries = await context.SdcClientLedgerEntries.AsNoTracking()
                 .Where(item => item.SourceLedgerEntryId == source.Id)
                 .ToListAsync(token);
@@ -181,6 +189,14 @@ public sealed class SqliteSdcClientSubledgerRepository(
             var accountId = await GetSdcAccountIdAsync(context, token);
             if (holdRecord.TreasuryAccountId != accountId)
                 throw new InvalidOperationException("Only SDC allocation holds can be released here.");
+
+            var duplicateRelease = await context.SdcAllocationHoldReleases.AsNoTracking()
+                .AnyAsync(item => item.HoldId == release.HoldId
+                    && item.AmountCentimes == release.Amount.Centimes
+                    && item.Reason == release.Reason
+                    && item.ReleasedAtUtcUnixMs == release.ReleasedAtUtc.ToUnixTimeMilliseconds(), token);
+            if (duplicateRelease)
+                throw new InvalidOperationException("An identical hold release already exists.");
 
             var releasedCentimes = await context.SdcAllocationHoldReleases.AsNoTracking()
                 .Where(item => item.HoldId == release.HoldId)
