@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 8;
+    internal const int CurrentSchemaVersion = 9;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -659,6 +659,40 @@ internal static class SqliteSchemaMigrator
                 """
                 CREATE UNIQUE INDEX IF NOT EXISTS UX_incoming_loan_cheque_events_sdc_entry
                     ON incoming_loan_cheque_events(sdc_ledger_entry_id);
+                """
+            ]),
+        new(
+            9,
+            "20261202_0008_office_deposits",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS office_deposits (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    treasury_account_id TEXT NOT NULL,
+                    office_file_id TEXT NOT NULL,
+                    depositor_party_id TEXT NOT NULL,
+                    rights_holder_party_id TEXT NOT NULL,
+                    beneficiary_party_id TEXT NULL,
+                    original_amount_centimes INTEGER NOT NULL CHECK (original_amount_centimes > 0),
+                    occurred_on TEXT NOT NULL,
+                    reference TEXT NOT NULL COLLATE NOCASE CHECK (length(trim(reference)) > 0),
+                    notes TEXT NULL,
+                    created_at_utc_unix_ms INTEGER NOT NULL CHECK (created_at_utc_unix_ms > 0),
+                    status TEXT NOT NULL CHECK (status IN ('PendingTaxVerification', 'TaxVerified', 'Settled', 'Cancelled')),
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (office_file_id) REFERENCES office_files(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (depositor_party_id) REFERENCES parties(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (rights_holder_party_id) REFERENCES parties(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (beneficiary_party_id) REFERENCES parties(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_office_deposits_account_reference
+                    ON office_deposits(treasury_account_id, reference);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_office_deposits_office_file
+                    ON office_deposits(office_file_id);
                 """
             ])
     ];

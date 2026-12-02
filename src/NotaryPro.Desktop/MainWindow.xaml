@@ -501,6 +501,59 @@
 
                 <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
+                        <TextBlock Text="الودائع — بانتظار التحقق الجبائي" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="هذا سجل متابعة للوديعة فقط؛ لا ينشئ قيد قبض ولا يغيّر رصيد OPN أو SDC. المودع وصاحب الحق والمستفيد المحتمل أدوار مستقلة." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding DepositAccountOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedDepositAccountCode}" ToolTip="حساب الخزينة" Margin="0,0,4,0" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding Files}" DisplayMemberPath="Reference" SelectedValuePath="Id" SelectedValue="{Binding SelectedDepositOfficeFileId}" ToolTip="ملف التوثيق" Margin="4,0" />
+                            <DatePicker Grid.Column="2" SelectedDate="{Binding DepositDate}" Margin="4,0" />
+                            <TextBox Grid.Column="3" Text="{Binding DepositReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع الوديعة" Margin="4,0,0,0" />
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding SdcClients}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectedValue="{Binding SelectedDepositorPartyId}" ToolTip="المودع" Margin="0,0,4,0" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding SdcClients}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectedValue="{Binding SelectedRightsHolderPartyId}" ToolTip="صاحب الحق" Margin="4,0" />
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding SdcClients}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectedValue="{Binding SelectedBeneficiaryPartyId}" ToolTip="المستفيد المحتمل (اختياري)" Margin="4,0,0,0" />
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding DepositAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="المبلغ الأصلي للوديعة" Margin="0,0,4,0" />
+                            <TextBox Grid.Column="1" Text="{Binding DepositNotes, UpdateSourceTrigger=PropertyChanged}" ToolTip="ملاحظات" Margin="4,0" />
+                            <Button Grid.Column="2" Content="تسجيل الوديعة" Command="{Binding RegisterOfficeDepositCommand}" Margin="4,0,0,0" />
+                        </Grid>
+                        <Button Content="تحديث قائمة الودائع" Command="{Binding RefreshOfficeDepositsCommand}" HorizontalAlignment="Left" Margin="0,0,0,5" />
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding OfficeDepositRows}" MinHeight="130" MaxHeight="210">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredOnText}" Width="90" />
+                                <DataGridTextColumn Header="المرجع" Binding="{Binding Reference}" Width="120" />
+                                <DataGridTextColumn Header="الحساب" Binding="{Binding AccountLabel}" Width="140" />
+                                <DataGridTextColumn Header="المبلغ الأصلي" Binding="{Binding AmountText}" Width="110" />
+                                <DataGridTextColumn Header="الملف" Binding="{Binding OfficeFileReference}" Width="100" />
+                                <DataGridTextColumn Header="المودع" Binding="{Binding DepositorName}" Width="*" />
+                                <DataGridTextColumn Header="صاحب الحق" Binding="{Binding RightsHolderName}" Width="*" />
+                                <DataGridTextColumn Header="المستفيد المحتمل" Binding="{Binding BeneficiaryName}" Width="*" />
+                                <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="145" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
                         <TextBlock Text="أدوار الأطراف في ملفات التوثيق" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
                         <TextBlock Text="الطرف الواحد يمكن أن يحمل أكثر من دور في الملف نفسه، ويمكن ربطه بملفات متعددة. لا يُفترض أن الزبون هو المودع أو صاحب الحق أو المستفيد." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
                         <Grid>

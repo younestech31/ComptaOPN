@@ -59,6 +59,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly ISdcClientSubledgerService _clientSubledger;
     private readonly IPartyFileRoleService _partyFileRoleService;
     private readonly IIncomingLoanChequeService _incomingLoanChequeService;
+    private readonly IOfficeDepositService _officeDepositService;
     private string _newClientName = string.Empty;
     private PartyType _selectedClientType = PartyType.Individual;
     private Guid? _selectedClientId;
@@ -94,6 +95,14 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _incomingChequeReceiptReference = string.Empty;
     private string _chequeEventReference = string.Empty;
     private string _chequeEventReason = string.Empty;
+    private TreasuryAccountCode? _selectedDepositAccountCode;
+    private Guid? _selectedDepositOfficeFileId;
+    private Guid? _selectedDepositorPartyId;
+    private Guid? _selectedBeneficiaryPartyId;
+    private string _depositAmountText = string.Empty;
+    private DateTime? _depositDate = DateTime.Today;
+    private string _depositReference = string.Empty;
+    private string _depositNotes = string.Empty;
     private Guid? _selectedClientOfficeFileId;
     private Guid? _selectedPromoterPartyId;
     private Guid? _selectedRightsHolderPartyId;
@@ -126,7 +135,8 @@ public sealed class MainWindowViewModel : ObservableObject
         ITreasuryReconciliationService reconciliation,
         ISdcClientSubledgerService clientSubledger,
         IPartyFileRoleService partyFileRoleService,
-        IIncomingLoanChequeService incomingLoanChequeService)
+        IIncomingLoanChequeService incomingLoanChequeService,
+        IOfficeDepositService officeDepositService)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
@@ -136,6 +146,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _clientSubledger = clientSubledger ?? throw new ArgumentNullException(nameof(clientSubledger));
         _partyFileRoleService = partyFileRoleService ?? throw new ArgumentNullException(nameof(partyFileRoleService));
         _incomingLoanChequeService = incomingLoanChequeService ?? throw new ArgumentNullException(nameof(incomingLoanChequeService));
+        _officeDepositService = officeDepositService ?? throw new ArgumentNullException(nameof(officeDepositService));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -168,6 +179,8 @@ public sealed class MainWindowViewModel : ObservableObject
         ReturnIncomingLoanChequeCommand = new AsyncRelayCommand(() => RecordIncomingChequeEventAsync(IncomingLoanChequeEventType.Returned));
         RejectIncomingLoanChequeCommand = new AsyncRelayCommand(() => RecordIncomingChequeEventAsync(IncomingLoanChequeEventType.Rejected));
         CancelIncomingLoanChequeCommand = new AsyncRelayCommand(() => RecordIncomingChequeEventAsync(IncomingLoanChequeEventType.Cancelled));
+        RegisterOfficeDepositCommand = new AsyncRelayCommand(RegisterOfficeDepositAsync);
+        RefreshOfficeDepositsCommand = new AsyncRelayCommand(RefreshAsync);
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
@@ -216,6 +229,12 @@ public sealed class MainWindowViewModel : ObservableObject
             new ChoiceItem<PartyType>(PartyType.Organization, "شخص معنوي")
         ];
 
+        DepositAccountOptions =
+        [
+            new ChoiceItem<TreasuryAccountCode>(TreasuryAccountCode.OPN, "OPN — حساب المكتب"),
+            new ChoiceItem<TreasuryAccountCode>(TreasuryAccountCode.SDC, "SDC — حساب الزبائن")
+        ];
+
         PartyFileRoleOptions =
         [
             new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Client, "زبون"),
@@ -245,6 +264,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<IncomingLoanChequeRow> IncomingLoanChequeRows { get; } = [];
     public ObservableCollection<IncomingLoanChequeEventRow> IncomingChequeEventRows { get; } = [];
     public ObservableCollection<IncomingChequeSdcReceiptRow> IncomingChequeSdcReceipts { get; } = [];
+    public ObservableCollection<OfficeDepositRow> OfficeDepositRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -254,6 +274,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public IReadOnlyList<ChoiceItem<LedgerDirection>> OpnDirectionOptions { get; }
     public IReadOnlyList<ChoiceItem<PartyType>> ClientTypeOptions { get; }
     public IReadOnlyList<ChoiceItem<PartyFileRoleType>> PartyFileRoleOptions { get; }
+    public IReadOnlyList<ChoiceItem<TreasuryAccountCode>> DepositAccountOptions { get; }
 
     public ICommand CreateFileCommand { get; }
     public ICommand RegisterMovementCommand { get; }
@@ -288,6 +309,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand ReturnIncomingLoanChequeCommand { get; }
     public ICommand RejectIncomingLoanChequeCommand { get; }
     public ICommand CancelIncomingLoanChequeCommand { get; }
+    public ICommand RegisterOfficeDepositCommand { get; }
+    public ICommand RefreshOfficeDepositsCommand { get; }
 
     public string NewFileReference
     {
@@ -603,6 +626,15 @@ public sealed class MainWindowViewModel : ObservableObject
     public Guid? SelectedHoldId { get => _selectedHoldId; set => SetProperty(ref _selectedHoldId, value); }
     public string ReleaseAmountText { get => _releaseAmountText; set => SetProperty(ref _releaseAmountText, value); }
     public string ReleaseReason { get => _releaseReason; set => SetProperty(ref _releaseReason, value); }
+
+    public TreasuryAccountCode? SelectedDepositAccountCode { get => _selectedDepositAccountCode; set => SetProperty(ref _selectedDepositAccountCode, value); }
+    public Guid? SelectedDepositOfficeFileId { get => _selectedDepositOfficeFileId; set => SetProperty(ref _selectedDepositOfficeFileId, value); }
+    public Guid? SelectedDepositorPartyId { get => _selectedDepositorPartyId; set => SetProperty(ref _selectedDepositorPartyId, value); }
+    public Guid? SelectedBeneficiaryPartyId { get => _selectedBeneficiaryPartyId; set => SetProperty(ref _selectedBeneficiaryPartyId, value); }
+    public string DepositAmountText { get => _depositAmountText; set => SetProperty(ref _depositAmountText, value); }
+    public DateTime? DepositDate { get => _depositDate; set => SetProperty(ref _depositDate, value); }
+    public string DepositReference { get => _depositReference; set => SetProperty(ref _depositReference, value); }
+    public string DepositNotes { get => _depositNotes; set => SetProperty(ref _depositNotes, value); }
 
     public Guid? SelectedIncomingChequeId { get => _selectedIncomingChequeId; set => SetProperty(ref _selectedIncomingChequeId, value); }
     public Guid? SelectedChequeBankPartyId { get => _selectedChequeBankPartyId; set => SetProperty(ref _selectedChequeBankPartyId, value); }
@@ -1189,6 +1221,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var allocationHolds = await _clientSubledger.ListAllocationHoldsAsync();
         var partyFileRoles = await _partyFileRoleService.ListAllAsync();
         var incomingCheques = await _incomingLoanChequeService.ListAsync();
+        var deposits = await _officeDepositService.ListAsync();
 
         Files.Clear();
         foreach (var file in files)
@@ -1372,6 +1405,33 @@ public sealed class MainWindowViewModel : ObservableObject
 
         if (SelectedClientOfficeFileId is null || Files.All(file => file.Id != SelectedClientOfficeFileId))
             SelectedClientOfficeFileId = Files.FirstOrDefault()?.Id;
+        if (SelectedDepositOfficeFileId is null || Files.All(file => file.Id != SelectedDepositOfficeFileId))
+            SelectedDepositOfficeFileId = Files.FirstOrDefault()?.Id;
+
+        OfficeDepositRows.Clear();
+        foreach (var deposit in deposits)
+        {
+            var accountLabel = deposit.AccountCode == TreasuryAccountCode.OPN
+                ? "OPN — حساب المكتب"
+                : "SDC — حساب الزبائن";
+            var depositorName = clientParties.FirstOrDefault(party => party.Id == deposit.DepositorPartyId)?.DisplayName ?? "طرف غير موجود";
+            var rightsHolderName = clientParties.FirstOrDefault(party => party.Id == deposit.RightsHolderPartyId)?.DisplayName ?? "طرف غير موجود";
+            var beneficiaryName = deposit.BeneficiaryPartyId is Guid beneficiaryId
+                ? clientParties.FirstOrDefault(party => party.Id == beneficiaryId)?.DisplayName ?? "طرف غير موجود"
+                : "—";
+            var fileReference = files.FirstOrDefault(file => file.Id == deposit.OfficeFileId)?.Reference ?? "ملف غير موجود";
+            OfficeDepositRows.Add(new OfficeDepositRow(
+                deposit.Id,
+                deposit.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                deposit.Reference,
+                accountLabel,
+                deposit.OriginalAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                fileReference,
+                depositorName,
+                rightsHolderName,
+                beneficiaryName,
+                GetDepositStatusLabel(deposit.Status)));
+        }
         if (SelectedChequeOfficeFileId is null || Files.All(file => file.Id != SelectedChequeOfficeFileId))
             SelectedChequeOfficeFileId = Files.FirstOrDefault()?.Id;
         if (SelectedRolePartyId is null || SdcClients.All(party => party.Id != SelectedRolePartyId))
@@ -1682,6 +1742,38 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private async Task RegisterOfficeDepositAsync()
+    {
+        try
+        {
+            if (SelectedDepositAccountCode is not TreasuryAccountCode accountCode
+                || SelectedDepositOfficeFileId is not Guid officeFileId
+                || SelectedDepositorPartyId is not Guid depositorId
+                || SelectedRightsHolderPartyId is not Guid rightsHolderId
+                || DepositDate is null
+                || !MoneyInputParser.TryParsePositiveDinars(DepositAmountText, out var amount))
+            {
+                StatusMessage = "اختر الحساب والملف والمودع وصاحب الحق، وأدخل المبلغ والتاريخ بصورة صحيحة.";
+                return;
+            }
+
+            await _officeDepositService.RegisterDepositAsync(
+                accountCode, officeFileId, depositorId, rightsHolderId,
+                SelectedBeneficiaryPartyId, Money.FromDinars(amount),
+                DateOnly.FromDateTime(DepositDate.Value),
+                DepositReference, DepositNotes);
+            DepositAmountText = string.Empty;
+            DepositReference = string.Empty;
+            DepositNotes = string.Empty;
+            await RefreshAsync();
+            StatusMessage = "تم تسجيل الوديعة بانتظار التحقق الجبائي. لم يُنشأ قيد قبض ولم يتغير رصيد الحساب.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل الوديعة: {exception.Message}";
+        }
+    }
+
     private async Task RegisterIncomingLoanChequeAsync()
     {
         try
@@ -1775,6 +1867,16 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private static string GetDepositStatusLabel(OfficeDepositStatus status) =>
+        status switch
+        {
+            OfficeDepositStatus.PendingTaxVerification => "بانتظار التحقق الجبائي",
+            OfficeDepositStatus.TaxVerified => "تم التحقق",
+            OfficeDepositStatus.Settled => "تمت التسوية",
+            OfficeDepositStatus.Cancelled => "ملغى",
+            _ => "غير معروف"
+        };
+
     private static string GetIncomingChequeStatusLabel(IncomingLoanChequeStatus status) =>
         status switch
         {
@@ -1862,6 +1964,7 @@ public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string D
 public sealed record SdcAllocationHoldRow(Guid Id, string SourceReference, string AmountText, string ReleasedAmountText, string RemainingAmountText, string Reason, string CreatedOnText, string StatusLabel);
 public sealed record IncomingLoanChequeRow(Guid Id, string ChequeNumber, string BankName, string ChequeDateText, string ApprovedAmountText, string ReleasedAmountText, string ChequeAmountText, string BorrowerName, string OfficeFileReference, string PromoterName, string LoanReference, string ProjectReference, string PropertyUnitReference, string StatusLabel);
 public sealed record IncomingLoanChequeEventRow(int Sequence, string EventTypeLabel, string OccurredAtText, string Reference, string Notes, string SdcLedgerEntryIdText);
+public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Reference, string AccountLabel, string AmountText, string OfficeFileReference, string DepositorName, string RightsHolderName, string BeneficiaryName, string StatusLabel);
 public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string IncomingChequeNumber, string Reference)
 {
     public string DisplayText => $"{OccurredOnText} | {AmountText} | {IncomingChequeNumber} | {Reference}";
