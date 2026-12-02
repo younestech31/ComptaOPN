@@ -85,7 +85,7 @@ public partial class App : System.Windows.Application
 
             await viewModel.InitializeAsync();
 
-            var window = new MainWindow { DataContext = viewModel };
+            var window = new MainWindow(_database!) { DataContext = viewModel };
             MainWindow = window;
             window.Show();
         }
