@@ -43,6 +43,28 @@ public sealed class OfficeWorkspaceServiceTests
         Assert.Equal(125050, movement.Amount.Centimes);
         Assert.Equal(FundPool.ThirdParty, movement.FundPool);
         Assert.False(movement.IsSettlementConfirmed);
+        Assert.Equal(MovementSettlementStatus.Pending, movement.SettlementStatus);
+    }
+
+    [Fact]
+    public async Task ConfirmSettlement_StoresTheManualEvidenceReference()
+    {
+        var clock = new FixedClock(DateTimeOffset.Parse("2026-12-02T12:00:00Z"));
+        var fileRepository = new InMemoryOfficeFileRepository();
+        var movementRepository = new InMemoryCashMovementRepository();
+        var service = new OfficeWorkspaceService(fileRepository, movementRepository, clock);
+        var file = await service.CreateFileAsync(
+            new CreateOfficeFileRequest("CASE-SETTLE", "ملف تسوية تجريبي", new DateOnly(2026, 12, 2)));
+        var movement = await service.RegisterMovementAsync(
+            new RegisterCashMovementRequest(
+                file.Id, MovementKind.Receipt, PaymentMethod.Cheque, FundPool.ThirdParty,
+                1000m, new DateOnly(2026, 12, 2), "CHEQUE-100", null));
+
+        var confirmed = await service.ConfirmSettlementAsync(movement.Id, "BANK-DEP-100");
+
+        Assert.Equal(MovementSettlementStatus.Confirmed, confirmed.SettlementStatus);
+        Assert.Equal("BANK-DEP-100", confirmed.SettlementNote);
+        Assert.True(confirmed.IsSettlementConfirmed);
     }
 
     [Fact]

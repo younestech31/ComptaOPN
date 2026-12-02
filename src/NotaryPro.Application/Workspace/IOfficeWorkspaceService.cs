@@ -22,4 +22,12 @@ public interface IOfficeWorkspaceService
     Task<CashMovementListItem> RegisterMovementAsync(
         RegisterCashMovementRequest request,
         CancellationToken cancellationToken = default);
+    Task<CashMovementListItem> ConfirmSettlementAsync(
+        Guid movementId,
+        string evidenceReference,
+        CancellationToken cancellationToken = default);
+    Task<CashMovementListItem> RejectSettlementAsync(
+        Guid movementId,
+        string reason,
+        CancellationToken cancellationToken = default);
 }

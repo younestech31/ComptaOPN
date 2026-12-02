@@ -46,6 +46,8 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.Property(movement => movement.Kind).HasConversion<string>().HasMaxLength(16).IsRequired();
             entity.Property(movement => movement.PaymentMethod).HasConversion<string>().HasMaxLength(24).IsRequired();
             entity.Property(movement => movement.FundPool).HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(movement => movement.SettlementStatus).HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(movement => movement.SettlementNote).HasMaxLength(300);
             entity.Property(movement => movement.Reference).HasMaxLength(120);
             entity.Property(movement => movement.Notes).HasMaxLength(500);
             entity.Property(movement => movement.AmountCentimes).IsRequired();
@@ -97,9 +99,9 @@ public sealed class CashMovementRecord
     public string? Reference { get; set; }
     public string? Notes { get; set; }
     public long RecordedAtUtcUnixMs { get; set; }
-    public bool IsSettlementConfirmed { get; set; }
-    public string? ConfirmationReference { get; set; }
-    public long? ConfirmedAtUtcUnixMs { get; set; }
+    public MovementSettlementStatus SettlementStatus { get; set; }
+    public string? SettlementNote { get; set; }
+    public long? SettledAtUtcUnixMs { get; set; }
 }
 
 public sealed class OfficePartyRecord

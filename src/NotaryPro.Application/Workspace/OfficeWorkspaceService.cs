@@ -95,6 +95,39 @@ public sealed class OfficeWorkspaceService(
         return ToListItem(movement, officeFile.Reference);
     }
 
+    public async Task<CashMovementListItem> ConfirmSettlementAsync(
+        Guid movementId,
+        string evidenceReference,
+        CancellationToken cancellationToken = default)
+    {
+        var movement = await GetRequiredMovementAsync(movementId, cancellationToken);
+        movement.ConfirmSettlement(evidenceReference, clock.UtcNow);
+        await movements.UpdateAsync(movement, cancellationToken);
+        var file = await GetRequiredFileAsync(movement.OfficeFileId, cancellationToken);
+        return ToListItem(movement, file.Reference);
+    }
+
+    public async Task<CashMovementListItem> RejectSettlementAsync(
+        Guid movementId,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        var movement = await GetRequiredMovementAsync(movementId, cancellationToken);
+        movement.RejectSettlement(reason, clock.UtcNow);
+        await movements.UpdateAsync(movement, cancellationToken);
+        var file = await GetRequiredFileAsync(movement.OfficeFileId, cancellationToken);
+        return ToListItem(movement, file.Reference);
+    }
+
+    private async Task<CashMovement> GetRequiredMovementAsync(Guid movementId, CancellationToken cancellationToken)
+    {
+        if (movementId == Guid.Empty)
+            throw new ArgumentException("A valid movement identifier is required.", nameof(movementId));
+
+        var movement = await movements.GetByIdAsync(movementId, cancellationToken);
+        return movement ?? throw new KeyNotFoundException($"Cash movement '{movementId}' was not found.");
+    }
+
     private async Task<OfficeFile> GetRequiredFileAsync(Guid officeFileId, CancellationToken cancellationToken)
     {
         if (officeFileId == Guid.Empty)
@@ -111,5 +144,6 @@ public sealed class OfficeWorkspaceService(
         new(
             movement.Id, movement.OfficeFileId, officeFileReference, movement.Kind, movement.PaymentMethod,
             movement.FundPool,
-            movement.Amount, movement.OccurredOn, movement.Reference, false, movement.RecordedAtUtc);
+            movement.Amount, movement.OccurredOn, movement.Reference,
+            movement.SettlementStatus, movement.SettlementNote, movement.SettledAtUtc, movement.RecordedAtUtc);
 }

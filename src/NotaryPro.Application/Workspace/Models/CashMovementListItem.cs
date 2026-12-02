@@ -13,5 +13,10 @@ public sealed record CashMovementListItem(
     Money Amount,
     DateOnly OccurredOn,
     string? Reference,
-    bool IsSettlementConfirmed,
-    DateTimeOffset RecordedAtUtc);
+    MovementSettlementStatus SettlementStatus,
+    string? SettlementNote,
+    DateTimeOffset? SettledAtUtc,
+    DateTimeOffset RecordedAtUtc)
+{
+    public bool IsSettlementConfirmed => SettlementStatus == MovementSettlementStatus.Confirmed;
+}
