@@ -1242,6 +1242,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var partyFileRoles = await _partyFileRoleService.ListAllAsync();
         var incomingCheques = await _incomingLoanChequeService.ListAsync();
         var deposits = await _officeDepositService.ListAsync();
+        var taxVerifications = await _taxVerificationService.ListAsync();
 
         Files.Clear();
         foreach (var file in files)
@@ -1440,6 +1441,10 @@ public sealed class MainWindowViewModel : ObservableObject
                 ? clientParties.FirstOrDefault(party => party.Id == beneficiaryId)?.DisplayName ?? "طرف غير موجود"
                 : "—";
             var fileReference = files.FirstOrDefault(file => file.Id == deposit.OfficeFileId)?.Reference ?? "ملف غير موجود";
+            var taxVerification = taxVerifications.FirstOrDefault(item => item.DepositId == deposit.Id);
+            var taxOfficeName = taxVerification is null
+                ? "—"
+                : clientParties.FirstOrDefault(party => party.Id == taxVerification.TaxOfficePartyId)?.DisplayName ?? "قباضة غير موجودة";
             OfficeDepositRows.Add(new OfficeDepositRow(
                 deposit.Id,
                 deposit.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
@@ -1450,8 +1455,33 @@ public sealed class MainWindowViewModel : ObservableObject
                 depositorName,
                 rightsHolderName,
                 beneficiaryName,
+                taxVerification?.DocumentReference ?? "—",
+                taxVerification?.DocumentedDebtAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")) ?? "—",
+                taxOfficeName,
                 GetDepositStatusLabel(deposit.Status)));
         }
+
+        TaxVerificationRows.Clear();
+        foreach (var verification in taxVerifications)
+        {
+            var depositReference = deposits.FirstOrDefault(item => item.Id == verification.DepositId)?.Reference ?? "وديعة غير موجودة";
+            var taxOfficeName = clientParties.FirstOrDefault(party => party.Id == verification.TaxOfficePartyId)?.DisplayName ?? "قباضة غير موجودة";
+            TaxVerificationRows.Add(new TaxVerificationRow(
+                depositReference,
+                verification.DocumentReference,
+                verification.DocumentDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                taxOfficeName,
+                verification.DocumentedDebtAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                verification.Notes ?? "—"));
+        }
+        var pendingDepositIds = OfficeDepositRows
+            .Where(item => item.StatusLabel == "بانتظار التحقق الجبائي")
+            .Select(item => item.Id)
+            .ToHashSet();
+        if (SelectedTaxVerificationDepositId is null || !pendingDepositIds.Contains(SelectedTaxVerificationDepositId.Value))
+            SelectedTaxVerificationDepositId = pendingDepositIds.FirstOrDefault() is var pendingId && pendingId != Guid.Empty
+                ? pendingId
+                : null;
         if (SelectedChequeOfficeFileId is null || Files.All(file => file.Id != SelectedChequeOfficeFileId))
             SelectedChequeOfficeFileId = Files.FirstOrDefault()?.Id;
         if (SelectedRolePartyId is null || SdcClients.All(party => party.Id != SelectedRolePartyId))
@@ -1984,7 +2014,8 @@ public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string D
 public sealed record SdcAllocationHoldRow(Guid Id, string SourceReference, string AmountText, string ReleasedAmountText, string RemainingAmountText, string Reason, string CreatedOnText, string StatusLabel);
 public sealed record IncomingLoanChequeRow(Guid Id, string ChequeNumber, string BankName, string ChequeDateText, string ApprovedAmountText, string ReleasedAmountText, string ChequeAmountText, string BorrowerName, string OfficeFileReference, string PromoterName, string LoanReference, string ProjectReference, string PropertyUnitReference, string StatusLabel);
 public sealed record IncomingLoanChequeEventRow(int Sequence, string EventTypeLabel, string OccurredAtText, string Reference, string Notes, string SdcLedgerEntryIdText);
-public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Reference, string AccountLabel, string AmountText, string OfficeFileReference, string DepositorName, string RightsHolderName, string BeneficiaryName, string StatusLabel);
+public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Reference, string AccountLabel, string AmountText, string OfficeFileReference, string DepositorName, string RightsHolderName, string BeneficiaryName, string TaxDocumentReference, string DocumentedDebtAmountText, string TaxOfficeName, string StatusLabel);
+public sealed record TaxVerificationRow(string DepositReference, string DocumentReference, string DocumentDateText, string TaxOfficeName, string DocumentedDebtAmountText, string Notes);
 public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string IncomingChequeNumber, string Reference)
 {
     public string DisplayText => $"{OccurredOnText} | {AmountText} | {IncomingChequeNumber} | {Reference}";
