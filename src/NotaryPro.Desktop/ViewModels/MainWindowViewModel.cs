@@ -58,6 +58,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly ITreasuryReconciliationService _reconciliation;
     private readonly ISdcClientSubledgerService _clientSubledger;
     private readonly IPartyFileRoleService _partyFileRoleService;
+    private readonly IIncomingLoanChequeService _incomingLoanChequeService;
     private string _newClientName = string.Empty;
     private PartyType _selectedClientType = PartyType.Individual;
     private Guid? _selectedClientId;
@@ -76,6 +77,23 @@ public sealed class MainWindowViewModel : ObservableObject
     private Guid? _selectedHoldId;
     private string _releaseAmountText = string.Empty;
     private string _releaseReason = string.Empty;
+    private Guid? _selectedIncomingChequeId;
+    private Guid? _selectedChequeBankPartyId;
+    private Guid? _selectedChequeBorrowerPartyId;
+    private Guid? _selectedChequePromoterPartyId;
+    private Guid? _selectedChequeOfficeFileId;
+    private Guid? _selectedChequeSdcEntryId;
+    private string _incomingChequeNumber = string.Empty;
+    private DateTime? _incomingChequeDate = DateTime.Today;
+    private string _approvedLoanAmountText = string.Empty;
+    private string _releasedLoanAmountText = string.Empty;
+    private string _incomingChequeAmountText = string.Empty;
+    private string _incomingLoanReference = string.Empty;
+    private string _incomingChequeProjectReference = string.Empty;
+    private string _incomingChequePropertyReference = string.Empty;
+    private string _incomingChequeReceiptReference = string.Empty;
+    private string _chequeEventReference = string.Empty;
+    private string _chequeEventReason = string.Empty;
     private Guid? _selectedClientOfficeFileId;
     private Guid? _selectedPromoterPartyId;
     private Guid? _selectedRightsHolderPartyId;
@@ -107,7 +125,8 @@ public sealed class MainWindowViewModel : ObservableObject
         ISdcLedgerService sdcLedger,
         ITreasuryReconciliationService reconciliation,
         ISdcClientSubledgerService clientSubledger,
-        IPartyFileRoleService partyFileRoleService)
+        IPartyFileRoleService partyFileRoleService,
+        IIncomingLoanChequeService incomingLoanChequeService)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
@@ -116,6 +135,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _reconciliation = reconciliation ?? throw new ArgumentNullException(nameof(reconciliation));
         _clientSubledger = clientSubledger ?? throw new ArgumentNullException(nameof(clientSubledger));
         _partyFileRoleService = partyFileRoleService ?? throw new ArgumentNullException(nameof(partyFileRoleService));
+        _incomingLoanChequeService = incomingLoanChequeService ?? throw new ArgumentNullException(nameof(incomingLoanChequeService));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -140,6 +160,14 @@ public sealed class MainWindowViewModel : ObservableObject
         CorrectClientLedgerEntryCommand = new AsyncRelayCommand(CorrectClientLedgerEntryAsync, CanCorrectClientLedgerEntry);
         HoldSelectedSdcReceiptCommand = new AsyncRelayCommand(HoldSelectedSdcReceiptAsync);
         ReleaseSelectedSdcHoldCommand = new AsyncRelayCommand(ReleaseSelectedSdcHoldAsync);
+        RegisterIncomingLoanChequeCommand = new AsyncRelayCommand(RegisterIncomingLoanChequeAsync);
+        RefreshIncomingLoanChequesCommand = new AsyncRelayCommand(RefreshAsync);
+        DepositIncomingLoanChequeCommand = new AsyncRelayCommand(() => RecordIncomingChequeEventAsync(IncomingLoanChequeEventType.Deposited));
+        PendingIncomingLoanChequeCommand = new AsyncRelayCommand(() => RecordIncomingChequeEventAsync(IncomingLoanChequeEventType.PendingCollection));
+        CollectIncomingLoanChequeCommand = new AsyncRelayCommand(() => RecordIncomingChequeEventAsync(IncomingLoanChequeEventType.Collected));
+        ReturnIncomingLoanChequeCommand = new AsyncRelayCommand(() => RecordIncomingChequeEventAsync(IncomingLoanChequeEventType.Returned));
+        RejectIncomingLoanChequeCommand = new AsyncRelayCommand(() => RecordIncomingChequeEventAsync(IncomingLoanChequeEventType.Rejected));
+        CancelIncomingLoanChequeCommand = new AsyncRelayCommand(() => RecordIncomingChequeEventAsync(IncomingLoanChequeEventType.Cancelled));
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
@@ -214,6 +242,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<SdcClientLedgerRow> SdcClientLedgerRows { get; } = [];
     public ObservableCollection<PartyFileRoleRow> PartyFileRoleRows { get; } = [];
     public ObservableCollection<SdcAllocationHoldRow> SdcAllocationHoldRows { get; } = [];
+    public ObservableCollection<IncomingLoanChequeRow> IncomingLoanChequeRows { get; } = [];
+    public ObservableCollection<IncomingLoanChequeEventRow> IncomingChequeEventRows { get; } = [];
+    public ObservableCollection<IncomingChequeSdcReceiptRow> IncomingChequeSdcReceipts { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -249,6 +280,14 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand RefreshPartyFileRolesCommand { get; }
     public ICommand HoldSelectedSdcReceiptCommand { get; }
     public ICommand ReleaseSelectedSdcHoldCommand { get; }
+    public ICommand RegisterIncomingLoanChequeCommand { get; }
+    public ICommand RefreshIncomingLoanChequesCommand { get; }
+    public ICommand DepositIncomingLoanChequeCommand { get; }
+    public ICommand PendingIncomingLoanChequeCommand { get; }
+    public ICommand CollectIncomingLoanChequeCommand { get; }
+    public ICommand ReturnIncomingLoanChequeCommand { get; }
+    public ICommand RejectIncomingLoanChequeCommand { get; }
+    public ICommand CancelIncomingLoanChequeCommand { get; }
 
     public string NewFileReference
     {
@@ -564,6 +603,24 @@ public sealed class MainWindowViewModel : ObservableObject
     public Guid? SelectedHoldId { get => _selectedHoldId; set => SetProperty(ref _selectedHoldId, value); }
     public string ReleaseAmountText { get => _releaseAmountText; set => SetProperty(ref _releaseAmountText, value); }
     public string ReleaseReason { get => _releaseReason; set => SetProperty(ref _releaseReason, value); }
+
+    public Guid? SelectedIncomingChequeId { get => _selectedIncomingChequeId; set => SetProperty(ref _selectedIncomingChequeId, value); }
+    public Guid? SelectedChequeBankPartyId { get => _selectedChequeBankPartyId; set => SetProperty(ref _selectedChequeBankPartyId, value); }
+    public Guid? SelectedChequeBorrowerPartyId { get => _selectedChequeBorrowerPartyId; set => SetProperty(ref _selectedChequeBorrowerPartyId, value); }
+    public Guid? SelectedChequePromoterPartyId { get => _selectedChequePromoterPartyId; set => SetProperty(ref _selectedChequePromoterPartyId, value); }
+    public Guid? SelectedChequeOfficeFileId { get => _selectedChequeOfficeFileId; set => SetProperty(ref _selectedChequeOfficeFileId, value); }
+    public Guid? SelectedChequeSdcEntryId { get => _selectedChequeSdcEntryId; set => SetProperty(ref _selectedChequeSdcEntryId, value); }
+    public string IncomingChequeNumber { get => _incomingChequeNumber; set => SetProperty(ref _incomingChequeNumber, value); }
+    public DateTime? IncomingChequeDate { get => _incomingChequeDate; set => SetProperty(ref _incomingChequeDate, value); }
+    public string ApprovedLoanAmountText { get => _approvedLoanAmountText; set => SetProperty(ref _approvedLoanAmountText, value); }
+    public string ReleasedLoanAmountText { get => _releasedLoanAmountText; set => SetProperty(ref _releasedLoanAmountText, value); }
+    public string IncomingChequeAmountText { get => _incomingChequeAmountText; set => SetProperty(ref _incomingChequeAmountText, value); }
+    public string IncomingLoanReference { get => _incomingLoanReference; set => SetProperty(ref _incomingLoanReference, value); }
+    public string IncomingChequeProjectReference { get => _incomingChequeProjectReference; set => SetProperty(ref _incomingChequeProjectReference, value); }
+    public string IncomingChequePropertyReference { get => _incomingChequePropertyReference; set => SetProperty(ref _incomingChequePropertyReference, value); }
+    public string IncomingChequeReceiptReference { get => _incomingChequeReceiptReference; set => SetProperty(ref _incomingChequeReceiptReference, value); }
+    public string ChequeEventReference { get => _chequeEventReference; set => SetProperty(ref _chequeEventReference, value); }
+    public string ChequeEventReason { get => _chequeEventReason; set => SetProperty(ref _chequeEventReason, value); }
 
     public string ClientLedgerSummaryText
     {
