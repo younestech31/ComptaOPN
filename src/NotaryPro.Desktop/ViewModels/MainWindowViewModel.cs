@@ -1522,6 +1522,47 @@ public sealed class MainWindowViewModel : ObservableObject
                 verification.DocumentedDebtAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 verification.Notes ?? "—"));
         }
+
+        SettlementDepositOptions = OfficeDepositRows
+            .Where(item => item.StatusLabel == "تم التحقق الجبائي")
+            .ToArray();
+        if (SelectedSettlementDepositId is null
+            || SettlementDepositOptions.All(item => item.Id != SelectedSettlementDepositId))
+            SelectedSettlementDepositId = SettlementDepositOptions.FirstOrDefault()?.Id;
+
+        var availableClearingEntries = opnEntries.Concat(sdcEntries)
+            .Where(item => item.Status == LedgerEntryStatus.Posted
+                && item.Direction == LedgerDirection.Disbursement)
+            .OrderByDescending(item => item.OccurredOn)
+            .ToArray();
+        SettlementClearingEntryOptions = availableClearingEntries
+            .Select(item => new ChoiceItem<Guid>(
+                item.Id,
+                $"{item.OccurredOn:dd/MM/yyyy} | {item.Amount.ToDinars():N2} دج | {item.Reference ?? "بلا مرجع"}"))
+            .ToArray();
+        if (SelectedSettlementClearingEntryId is Guid currentClearingId
+            && SettlementClearingEntryOptions.All(item => item.Value != currentClearingId))
+            SelectedSettlementClearingEntryId = null;
+
+        DepositSettlementRows.Clear();
+        foreach (var snapshot in depositSettlements)
+        {
+            var depositReference = deposits.FirstOrDefault(item => item.Id == snapshot.Settlement.DepositId)?.Reference ?? "وديعة غير موجودة";
+            var states = string.Join(" / ", snapshot.Cheques.Select(item => GetSettlementChequeStatusLabel(item.Status)));
+            DepositSettlementRows.Add(new DepositSettlementRow(
+                snapshot.Settlement.Id,
+                snapshot.Settlement.DepositId,
+                depositReference,
+                snapshot.Settlement.OriginalAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                snapshot.Settlement.TaxAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                snapshot.Settlement.NetAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                states));
+        }
+        if (SelectedDepositSettlementId is null
+            || DepositSettlementRows.All(item => item.Id != SelectedDepositSettlementId))
+            SelectedDepositSettlementId = DepositSettlementRows.FirstOrDefault()?.Id;
+
+        RefreshDepositSettlementChequeRows(depositSettlements, clientParties);
         var pendingDepositIds = OfficeDepositRows
             .Where(item => item.StatusLabel == "بانتظار التحقق الجبائي")
             .Select(item => item.Id)
