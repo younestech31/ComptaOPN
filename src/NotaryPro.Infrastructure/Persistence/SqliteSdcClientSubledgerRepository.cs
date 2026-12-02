@@ -213,8 +213,12 @@ public sealed class SqliteSdcClientSubledgerRepository(
                 }
             }
 
-            var postedReceiptsCentimes = SumPosted(postedEntries, LedgerDirection.Receipt);
-            var postedDisbursementsCentimes = SumPosted(postedEntries, LedgerDirection.Disbursement);
+            var postedReceiptsCentimes = postedEntries
+                .Where(item => item.Direction == LedgerDirection.Receipt)
+                .Aggregate(0L, (total, item) => checked(total + item.AmountCentimes));
+            var postedDisbursementsCentimes = postedEntries
+                .Where(item => item.Direction == LedgerDirection.Disbursement)
+                .Aggregate(0L, (total, item) => checked(total + item.AmountCentimes));
             var distributedReceiptsCentimes = checked(allocationCentimes - allocationCorrectionsCentimes);
             var distributedDisbursementsCentimes = checked(paymentCentimes - paymentCorrectionsCentimes);
             var unallocatedReceiptsCentimes = checked(postedReceiptsCentimes - distributedReceiptsCentimes);
@@ -272,27 +276,18 @@ public sealed class SqliteSdcClientSubledgerRepository(
             throw new InvalidOperationException("The original source SDC movement is no longer eligible for correction.");
     }
 
-    private static long SumPosted(
-        IReadOnlyCollection<dynamic> entries,
-        LedgerDirection direction)
+    private static async Task<Guid> GetSdcAccountIdAsync(
+        OfficeDbContext context,
+        CancellationToken cancellationToken)
     {
-        long total = 0;
-        foreach (var item in entries)
-        {
-            if (item.Direction == direction)
-                total = checked(total + (long)item.AmountCentimes);
-        }
-        return total;
-    }
-
-    private static Guid GetSdcAccountId(OfficeDbContext context, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    private static Task<Guid> GetSdcAccountIdAsync(OfficeDbContext context, CancellationToken cancellationToken) =>
-        context.TreasuryAccounts.AsNoTracking()
+        var accountId = await context.TreasuryAccounts.AsNoTracking()
             .Where(account => account.Code == TreasuryAccountCode.SDC && account.IsActive)
             .Select(account => account.Id)
             .SingleOrDefaultAsync(cancellationToken);
+        return accountId == Guid.Empty
+            ? throw new InvalidOperationException("The SDC treasury account is missing or inactive.")
+            : accountId;
+    }
 
     private static PartyRecord ToRecord(Party party) => new()
     {
