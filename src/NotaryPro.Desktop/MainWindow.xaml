@@ -123,6 +123,52 @@
                     </Grid>
                 </Border>
 
+                <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.7*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                            <TextBlock Text="دفتر حساب الزبائن SDC" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                            <TextBlock Text="الرصيد المرحّل — لا يحتسب الشيك المستلم أو المودع قبل إثبات التحصيل الفعلي" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,4" />
+                            <TextBlock Text="{Binding SdcBalanceText, StringFormat={}{0} دج}" FontSize="26" FontWeight="Bold" Foreground="{StaticResource BrandBrush}" Margin="0,0,0,10" />
+                            <DataGrid ItemsSource="{Binding SdcEntries}"
+                                      SelectedValuePath="Id"
+                                      SelectedValue="{Binding SelectedSdcEntryId, Mode=TwoWay}"
+                                      MinHeight="170"
+                                      MaxHeight="230">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredOnText}" Width="95" />
+                                    <DataGridTextColumn Header="النوع" Binding="{Binding DirectionLabel}" Width="65" />
+                                    <DataGridTextColumn Header="المبلغ (دج)" Binding="{Binding AmountText}" Width="105" />
+                                    <DataGridTextColumn Header="مرجع الحركة" Binding="{Binding Reference}" Width="130" />
+                                    <DataGridTextColumn Header="مرجع الإثبات" Binding="{Binding EvidenceReference}" Width="130" />
+                                    <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="95" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                            <TextBlock Text="تسجيل حركة SDC" FontSize="17" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                            <TextBlock Text="لا ترحّل قبض الشيك إلا بعد ظهور قيد التحصيل الفعلي في كشف حساب SDC" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,8" TextWrapping="Wrap" />
+                            <TextBlock Text="نوع الحركة" FontSize="12" FontWeight="SemiBold" />
+                            <ComboBox ItemsSource="{Binding OpnDirectionOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedSdcDirection}" />
+                            <TextBlock Text="تاريخ الحركة" FontSize="12" FontWeight="SemiBold" />
+                            <DatePicker SelectedDate="{Binding SdcDate, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="المبلغ بالدينار" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding SdcAmountText, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="مرجع المستند (اختياري)" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding SdcReference, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="ملاحظات (اختياري)" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding SdcNotes, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Content="تسجيل حركة SDC" Command="{Binding RegisterSdcEntryCommand}" HorizontalAlignment="Stretch" Margin="0,4,0,10" />
+                            <TextBlock Text="مرجع كشف الحساب/إثبات التحصيل" FontSize="12" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding SdcEvidenceReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="أدخل مرجع كشف الحساب الذي يثبت القيد الفعلي" />
+                            <Button Content="ترحيل وإدراجها في الرصيد" Command="{Binding PostSelectedSdcEntryCommand}" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
                 <Grid Margin="0,0,0,18">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.7*" />
