@@ -28,6 +28,9 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<IncomingLoanChequeEventRecord> IncomingLoanChequeEvents => Set<IncomingLoanChequeEventRecord>();
     public DbSet<OfficeDepositRecord> OfficeDeposits => Set<OfficeDepositRecord>();
     public DbSet<TaxVerificationRecord> TaxVerifications => Set<TaxVerificationRecord>();
+    public DbSet<DepositSettlementRecord> DepositSettlements => Set<DepositSettlementRecord>();
+    public DbSet<DepositSettlementChequeRecord> DepositSettlementCheques => Set<DepositSettlementChequeRecord>();
+    public DbSet<DepositSettlementChequeEventRecord> DepositSettlementChequeEvents => Set<DepositSettlementChequeEventRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -343,6 +346,105 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasForeignKey(context => context.PromoterPartyId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(context => context.RightsHolderParty).WithMany()
                 .HasForeignKey(context => context.RightsHolderPartyId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DepositSettlementRecord>(entity =>
+        {
+            entity.ToTable("deposit_settlements", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_deposit_settlements_amounts",
+                    "original_amount_centimes > 0 AND tax_amount_centimes >= 0 AND net_amount_centimes >= 0 AND original_amount_centimes = tax_amount_centimes + net_amount_centimes");
+            });
+            entity.HasKey(settlement => settlement.Id);
+            entity.Property(settlement => settlement.Id).HasColumnName("id");
+            entity.Property(settlement => settlement.DepositId).HasColumnName("deposit_id").IsRequired();
+            entity.Property(settlement => settlement.TaxVerificationId).HasColumnName("tax_verification_id").IsRequired();
+            entity.Property(settlement => settlement.OriginalAmountCentimes).HasColumnName("original_amount_centimes").IsRequired();
+            entity.Property(settlement => settlement.TaxAmountCentimes).HasColumnName("tax_amount_centimes").IsRequired();
+            entity.Property(settlement => settlement.NetAmountCentimes).HasColumnName("net_amount_centimes").IsRequired();
+            entity.Property(settlement => settlement.CreatedAtUtcUnixMs).HasColumnName("created_at_utc_unix_ms").IsRequired();
+            entity.HasOne(settlement => settlement.Deposit).WithOne(deposit => deposit.Settlement)
+                .HasForeignKey<DepositSettlementRecord>(settlement => settlement.DepositId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(settlement => settlement.TaxVerification).WithOne(verification => verification.Settlement)
+                .HasForeignKey<DepositSettlementRecord>(settlement => settlement.TaxVerificationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(settlement => settlement.DepositId)
+                .IsUnique().HasDatabaseName("UX_deposit_settlements_deposit");
+            entity.HasIndex(settlement => settlement.TaxVerificationId)
+                .IsUnique().HasDatabaseName("UX_deposit_settlements_tax_verification");
+        });
+
+        modelBuilder.Entity<DepositSettlementChequeRecord>(entity =>
+        {
+            entity.ToTable("deposit_settlement_cheques", table =>
+            {
+                table.HasCheckConstraint("CK_deposit_settlement_cheques_amount", "amount_centimes > 0");
+                table.HasCheckConstraint("CK_deposit_settlement_cheques_type", "cheque_type IN ('Tax', 'Net')");
+            });
+            entity.HasKey(cheque => cheque.Id);
+            entity.Property(cheque => cheque.Id).HasColumnName("id");
+            entity.Property(cheque => cheque.SettlementId).HasColumnName("settlement_id").IsRequired();
+            entity.Property(cheque => cheque.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(cheque => cheque.PayeePartyId).HasColumnName("payee_party_id").IsRequired();
+            entity.Property(cheque => cheque.ChequeType).HasColumnName("cheque_type")
+                .HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(cheque => cheque.AmountCentimes).HasColumnName("amount_centimes").IsRequired();
+            entity.Property(cheque => cheque.CreatedAtUtcUnixMs).HasColumnName("created_at_utc_unix_ms").IsRequired();
+            entity.HasOne(cheque => cheque.Settlement).WithMany(settlement => settlement.Cheques)
+                .HasForeignKey(cheque => cheque.SettlementId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(cheque => cheque.TreasuryAccount).WithMany()
+                .HasForeignKey(cheque => cheque.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(cheque => cheque.PayeeParty).WithMany()
+                .HasForeignKey(cheque => cheque.PayeePartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasAlternateKey(cheque => new { cheque.Id, cheque.TreasuryAccountId })
+                .HasName("AK_deposit_settlement_cheques_id_account");
+            entity.HasIndex(cheque => new { cheque.SettlementId, cheque.ChequeType })
+                .IsUnique().HasDatabaseName("UX_deposit_settlement_cheques_settlement_type");
+        });
+
+        modelBuilder.Entity<DepositSettlementChequeEventRecord>(entity =>
+        {
+            entity.ToTable("deposit_settlement_cheque_events", table =>
+            {
+                table.HasCheckConstraint("CK_deposit_settlement_cheque_events_sequence", "sequence > 0");
+                table.HasCheckConstraint(
+                    "CK_deposit_settlement_cheque_events_clear_shape",
+                    "(event_type = 'Cleared' AND treasury_ledger_entry_id IS NOT NULL AND length(trim(evidence_reference)) > 0) OR " +
+                    "(event_type <> 'Cleared' AND treasury_ledger_entry_id IS NULL)");
+            });
+            entity.HasKey(chequeEvent => chequeEvent.Id);
+            entity.Property(chequeEvent => chequeEvent.Id).HasColumnName("id");
+            entity.Property(chequeEvent => chequeEvent.ChequeId).HasColumnName("cheque_id").IsRequired();
+            entity.Property(chequeEvent => chequeEvent.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(chequeEvent => chequeEvent.Sequence).HasColumnName("sequence").IsRequired();
+            entity.Property(chequeEvent => chequeEvent.EventType).HasColumnName("event_type")
+                .HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(chequeEvent => chequeEvent.OccurredAtUtcUnixMs).HasColumnName("occurred_at_utc_unix_ms").IsRequired();
+            entity.Property(chequeEvent => chequeEvent.RecordedAtUtcUnixMs).HasColumnName("recorded_at_utc_unix_ms").IsRequired();
+            entity.Property(chequeEvent => chequeEvent.ChequeNumber).HasColumnName("cheque_number").HasMaxLength(40);
+            entity.Property(chequeEvent => chequeEvent.ChequeDate).HasColumnName("cheque_date")
+                .HasConversion(
+                    date => date.HasValue ? date.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : null,
+                    value => value == null ? (DateOnly?)null : DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10);
+            entity.Property(chequeEvent => chequeEvent.EvidenceReference).HasColumnName("evidence_reference").HasMaxLength(160);
+            entity.Property(chequeEvent => chequeEvent.Notes).HasColumnName("notes").HasMaxLength(300);
+            entity.Property(chequeEvent => chequeEvent.TreasuryLedgerEntryId).HasColumnName("treasury_ledger_entry_id");
+            entity.HasOne(chequeEvent => chequeEvent.Cheque).WithMany(cheque => cheque.Events)
+                .HasForeignKey(chequeEvent => new { chequeEvent.ChequeId, chequeEvent.TreasuryAccountId })
+                .HasPrincipalKey(cheque => new { cheque.Id, cheque.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(chequeEvent => chequeEvent.TreasuryLedgerEntry).WithMany()
+                .HasForeignKey(chequeEvent => new { chequeEvent.TreasuryLedgerEntryId, chequeEvent.TreasuryAccountId })
+                .HasPrincipalKey(ledger => new { ledger.Id, ledger.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(chequeEvent => new { chequeEvent.ChequeId, chequeEvent.Sequence })
+                .IsUnique().HasDatabaseName("UX_deposit_settlement_cheque_events_sequence");
+            entity.HasIndex(chequeEvent => chequeEvent.TreasuryLedgerEntryId)
+                .IsUnique().HasFilter("treasury_ledger_entry_id IS NOT NULL")
+                .HasDatabaseName("UX_deposit_settlement_cheque_events_ledger_entry");
         });
 
         modelBuilder.Entity<TaxVerificationRecord>(entity =>
@@ -771,6 +873,7 @@ public sealed class OfficeDepositRecord
     public Guid OfficeFileId { get; set; }
     public OfficeFileRecord? OfficeFile { get; set; }
     public TaxVerificationRecord? TaxVerification { get; set; }
+    public DepositSettlementRecord? Settlement { get; set; }
     public Guid DepositorPartyId { get; set; }
     public PartyRecord? DepositorParty { get; set; }
     public Guid RightsHolderPartyId { get; set; }
@@ -791,6 +894,7 @@ public sealed class TaxVerificationRecord
     public Guid Id { get; set; }
     public Guid DepositId { get; set; }
     public OfficeDepositRecord? Deposit { get; set; }
+    public DepositSettlementRecord? Settlement { get; set; }
     public string DocumentReference { get; set; } = string.Empty;
     public DateOnly DocumentDate { get; set; }
     public Guid TaxOfficePartyId { get; set; }
@@ -798,4 +902,52 @@ public sealed class TaxVerificationRecord
     public long DocumentedDebtAmountCentimes { get; set; }
     public string? Notes { get; set; }
     public long VerifiedAtUtcUnixMs { get; set; }
+}
+
+
+public sealed class DepositSettlementRecord
+{
+    public Guid Id { get; set; }
+    public Guid DepositId { get; set; }
+    public OfficeDepositRecord? Deposit { get; set; }
+    public Guid TaxVerificationId { get; set; }
+    public TaxVerificationRecord? TaxVerification { get; set; }
+    public long OriginalAmountCentimes { get; set; }
+    public long TaxAmountCentimes { get; set; }
+    public long NetAmountCentimes { get; set; }
+    public long CreatedAtUtcUnixMs { get; set; }
+    public ICollection<DepositSettlementChequeRecord> Cheques { get; set; } = new List<DepositSettlementChequeRecord>();
+}
+
+public sealed class DepositSettlementChequeRecord
+{
+    public Guid Id { get; set; }
+    public Guid SettlementId { get; set; }
+    public DepositSettlementRecord? Settlement { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public Guid PayeePartyId { get; set; }
+    public PartyRecord? PayeeParty { get; set; }
+    public DepositSettlementChequeType ChequeType { get; set; }
+    public long AmountCentimes { get; set; }
+    public long CreatedAtUtcUnixMs { get; set; }
+    public ICollection<DepositSettlementChequeEventRecord> Events { get; set; } = new List<DepositSettlementChequeEventRecord>();
+}
+
+public sealed class DepositSettlementChequeEventRecord
+{
+    public Guid Id { get; set; }
+    public Guid ChequeId { get; set; }
+    public DepositSettlementChequeRecord? Cheque { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public int Sequence { get; set; }
+    public DepositSettlementChequeEventType EventType { get; set; }
+    public long OccurredAtUtcUnixMs { get; set; }
+    public long RecordedAtUtcUnixMs { get; set; }
+    public string? ChequeNumber { get; set; }
+    public DateOnly? ChequeDate { get; set; }
+    public string? EvidenceReference { get; set; }
+    public string? Notes { get; set; }
+    public Guid? TreasuryLedgerEntryId { get; set; }
+    public LedgerEntryRecord? TreasuryLedgerEntry { get; set; }
 }

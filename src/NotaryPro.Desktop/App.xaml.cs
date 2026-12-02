@@ -143,9 +143,14 @@ public partial class App : System.Windows.Application
                 officeDepositRepository,
                 new SqliteTaxVerificationRepository(_database!),
                 clock);
+            var depositSettlements = new DepositSettlementService(
+                officeDepositRepository,
+                new SqliteTaxVerificationRepository(_database!),
+                new SqliteDepositSettlementRepository(_database!),
+                clock);
             var viewModel = new MainWindowViewModel(
                 workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger,
-                partyFileRoles, incomingLoanCheques, officeDeposits, taxVerifications);
+                partyFileRoles, incomingLoanCheques, officeDeposits, taxVerifications, depositSettlements);
 
             await viewModel.InitializeAsync();
 

@@ -61,6 +61,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly IIncomingLoanChequeService _incomingLoanChequeService;
     private readonly IOfficeDepositService _officeDepositService;
     private readonly ITaxVerificationService _taxVerificationService;
+    private readonly IDepositSettlementService _depositSettlementService;
     private string _newClientName = string.Empty;
     private PartyType _selectedClientType = PartyType.Individual;
     private Guid? _selectedClientId;
@@ -110,6 +111,20 @@ public sealed class MainWindowViewModel : ObservableObject
     private DateTime? _taxDocumentDate = DateTime.Today;
     private string _documentedTaxDebtAmountText = string.Empty;
     private string _taxVerificationNotes = string.Empty;
+    private Guid? _selectedSettlementDepositId;
+    private Guid? _selectedDepositSettlementId;
+    private Guid? _selectedSettlementChequeId;
+    private DepositSettlementChequeEventType _selectedSettlementChequeEventType = DepositSettlementChequeEventType.Issued;
+    private DateTime? _settlementChequeDate = DateTime.Today;
+    private DateTime? _settlementChequeEventDate = DateTime.Today;
+    private string _settlementChequeNumber = string.Empty;
+    private string _settlementChequeEvidenceReference = string.Empty;
+    private string _settlementChequeNotes = string.Empty;
+    private Guid? _selectedSettlementClearingEntryId;
+    private IReadOnlyList<LedgerEntry> _availableSettlementClearingEntries = [];
+    private IReadOnlyList<DepositSettlementSnapshot> _loadedDepositSettlements = [];
+    private IReadOnlyList<Party> _loadedSettlementParties = [];
+    private string _depositSettlementSummaryText = "اختر وديعة تم التحقق منها لتحضير تسويتها.";
     private Guid? _selectedClientOfficeFileId;
     private Guid? _selectedPromoterPartyId;
     private Guid? _selectedRightsHolderPartyId;
@@ -144,7 +159,8 @@ public sealed class MainWindowViewModel : ObservableObject
         IPartyFileRoleService partyFileRoleService,
         IIncomingLoanChequeService incomingLoanChequeService,
         IOfficeDepositService officeDepositService,
-        ITaxVerificationService taxVerificationService)
+        ITaxVerificationService taxVerificationService,
+        IDepositSettlementService depositSettlementService)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
@@ -156,6 +172,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _incomingLoanChequeService = incomingLoanChequeService ?? throw new ArgumentNullException(nameof(incomingLoanChequeService));
         _officeDepositService = officeDepositService ?? throw new ArgumentNullException(nameof(officeDepositService));
         _taxVerificationService = taxVerificationService ?? throw new ArgumentNullException(nameof(taxVerificationService));
+        _depositSettlementService = depositSettlementService ?? throw new ArgumentNullException(nameof(depositSettlementService));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -192,6 +209,9 @@ public sealed class MainWindowViewModel : ObservableObject
         RefreshOfficeDepositsCommand = new AsyncRelayCommand(RefreshAsync);
         RegisterTaxVerificationCommand = new AsyncRelayCommand(RegisterTaxVerificationAsync);
         RefreshTaxVerificationsCommand = new AsyncRelayCommand(RefreshAsync);
+        PrepareDepositSettlementCommand = new AsyncRelayCommand(PrepareDepositSettlementAsync);
+        RefreshDepositSettlementsCommand = new AsyncRelayCommand(RefreshAsync);
+        RecordSettlementChequeEventCommand = new AsyncRelayCommand(RecordSettlementChequeEventAsync);
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
@@ -257,6 +277,16 @@ public sealed class MainWindowViewModel : ObservableObject
             new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.TaxCollector, "قباضة الضرائب"),
             new ChoiceItem<PartyFileRoleType>(PartyFileRoleType.Other, "آخر")
         ];
+
+        DepositSettlementChequeEventOptions =
+        [
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Issued, "إصدار الشيك"),
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Delivered, "تسليم الشيك"),
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Cleared, "صرف/خصم الشيك"),
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Returned, "إرجاع الشيك"),
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Rejected, "رفض الشيك"),
+            new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Cancelled, "إلغاء الشيك")
+        ];
     }
 
     public ObservableCollection<OfficeFileRow> Files { get; } = [];
@@ -277,6 +307,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<IncomingChequeSdcReceiptRow> IncomingChequeSdcReceipts { get; } = [];
     public ObservableCollection<OfficeDepositRow> OfficeDepositRows { get; } = [];
     public ObservableCollection<TaxVerificationRow> TaxVerificationRows { get; } = [];
+    public ObservableCollection<DepositSettlementRow> DepositSettlementRows { get; } = [];
+    public ObservableCollection<DepositSettlementChequeRow> DepositSettlementChequeRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -287,6 +319,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public IReadOnlyList<ChoiceItem<PartyType>> ClientTypeOptions { get; }
     public IReadOnlyList<ChoiceItem<PartyFileRoleType>> PartyFileRoleOptions { get; }
     public IReadOnlyList<ChoiceItem<TreasuryAccountCode>> DepositAccountOptions { get; }
+    public IReadOnlyList<ChoiceItem<DepositSettlementChequeEventType>> DepositSettlementChequeEventOptions { get; }
+    public IReadOnlyList<ChoiceItem<Guid>> SettlementClearingEntryOptions { get; private set; } = [];
+    public IReadOnlyList<OfficeDepositRow> SettlementDepositOptions { get; private set; } = [];
 
     public ICommand CreateFileCommand { get; }
     public ICommand RegisterMovementCommand { get; }
@@ -325,6 +360,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand RefreshOfficeDepositsCommand { get; }
     public ICommand RegisterTaxVerificationCommand { get; }
     public ICommand RefreshTaxVerificationsCommand { get; }
+    public ICommand PrepareDepositSettlementCommand { get; }
+    public ICommand RefreshDepositSettlementsCommand { get; }
+    public ICommand RecordSettlementChequeEventCommand { get; }
 
     public string NewFileReference
     {
@@ -655,6 +693,34 @@ public sealed class MainWindowViewModel : ObservableObject
     public DateTime? TaxDocumentDate { get => _taxDocumentDate; set => SetProperty(ref _taxDocumentDate, value); }
     public string DocumentedTaxDebtAmountText { get => _documentedTaxDebtAmountText; set => SetProperty(ref _documentedTaxDebtAmountText, value); }
     public string TaxVerificationNotes { get => _taxVerificationNotes; set => SetProperty(ref _taxVerificationNotes, value); }
+
+    public Guid? SelectedSettlementDepositId { get => _selectedSettlementDepositId; set => SetProperty(ref _selectedSettlementDepositId, value); }
+    public Guid? SelectedDepositSettlementId
+    {
+        get => _selectedDepositSettlementId;
+        set
+        {
+            if (SetProperty(ref _selectedDepositSettlementId, value))
+                RefreshDepositSettlementChequeRows(_loadedDepositSettlements, _loadedSettlementParties);
+        }
+    }
+    public Guid? SelectedSettlementChequeId
+    {
+        get => _selectedSettlementChequeId;
+        set
+        {
+            if (SetProperty(ref _selectedSettlementChequeId, value))
+                RefreshSettlementClearingEntryOptions();
+        }
+    }
+    public DepositSettlementChequeEventType SelectedSettlementChequeEventType { get => _selectedSettlementChequeEventType; set => SetProperty(ref _selectedSettlementChequeEventType, value); }
+    public DateTime? SettlementChequeDate { get => _settlementChequeDate; set => SetProperty(ref _settlementChequeDate, value); }
+    public DateTime? SettlementChequeEventDate { get => _settlementChequeEventDate; set => SetProperty(ref _settlementChequeEventDate, value); }
+    public string SettlementChequeNumber { get => _settlementChequeNumber; set => SetProperty(ref _settlementChequeNumber, value); }
+    public string SettlementChequeEvidenceReference { get => _settlementChequeEvidenceReference; set => SetProperty(ref _settlementChequeEvidenceReference, value); }
+    public string SettlementChequeNotes { get => _settlementChequeNotes; set => SetProperty(ref _settlementChequeNotes, value); }
+    public Guid? SelectedSettlementClearingEntryId { get => _selectedSettlementClearingEntryId; set => SetProperty(ref _selectedSettlementClearingEntryId, value); }
+    public string DepositSettlementSummaryText { get => _depositSettlementSummaryText; private set => SetProperty(ref _depositSettlementSummaryText, value); }
 
     public Guid? SelectedIncomingChequeId { get => _selectedIncomingChequeId; set => SetProperty(ref _selectedIncomingChequeId, value); }
     public Guid? SelectedChequeBankPartyId { get => _selectedChequeBankPartyId; set => SetProperty(ref _selectedChequeBankPartyId, value); }
@@ -1243,6 +1309,11 @@ public sealed class MainWindowViewModel : ObservableObject
         var incomingCheques = await _incomingLoanChequeService.ListAsync();
         var deposits = await _officeDepositService.ListAsync();
         var taxVerifications = await _taxVerificationService.ListAsync();
+        var depositSettlements = await _depositSettlementService.ListAsync();
+        _loadedDepositSettlements = depositSettlements;
+        _loadedSettlementParties = clientParties;
+        var settlementOpnEntries = await _opnLedger.ListRecentAsync(500);
+        var settlementSdcEntries = await _sdcLedger.ListRecentAsync(500);
 
         Files.Clear();
         foreach (var file in files)
@@ -1474,6 +1545,39 @@ public sealed class MainWindowViewModel : ObservableObject
                 verification.DocumentedDebtAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 verification.Notes ?? "—"));
         }
+
+        SettlementDepositOptions = OfficeDepositRows
+            .Where(item => item.StatusLabel == "تم التحقق الجبائي")
+            .ToArray();
+        if (SelectedSettlementDepositId is null
+            || SettlementDepositOptions.All(item => item.Id != SelectedSettlementDepositId))
+            SelectedSettlementDepositId = SettlementDepositOptions.FirstOrDefault()?.Id;
+
+        _availableSettlementClearingEntries = settlementOpnEntries.Concat(settlementSdcEntries)
+            .Where(item => item.Status == LedgerEntryStatus.Posted
+                && item.Direction == LedgerDirection.Disbursement)
+            .OrderByDescending(item => item.OccurredOn)
+            .ToArray();
+
+        DepositSettlementRows.Clear();
+        foreach (var snapshot in depositSettlements)
+        {
+            var depositReference = deposits.FirstOrDefault(item => item.Id == snapshot.Settlement.DepositId)?.Reference ?? "وديعة غير موجودة";
+            var states = string.Join(" / ", snapshot.Cheques.Select(item => GetSettlementChequeStatusLabel(item.Status)));
+            DepositSettlementRows.Add(new DepositSettlementRow(
+                snapshot.Settlement.Id,
+                snapshot.Settlement.DepositId,
+                depositReference,
+                snapshot.Settlement.OriginalAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                snapshot.Settlement.TaxAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                snapshot.Settlement.NetAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                states));
+        }
+        if (SelectedDepositSettlementId is null
+            || DepositSettlementRows.All(item => item.Id != SelectedDepositSettlementId))
+            SelectedDepositSettlementId = DepositSettlementRows.FirstOrDefault()?.Id;
+
+        RefreshDepositSettlementChequeRows(depositSettlements, clientParties);
         var pendingDepositIds = OfficeDepositRows
             .Where(item => item.StatusLabel == "بانتظار التحقق الجبائي")
             .Select(item => item.Id)
@@ -1826,6 +1930,202 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private void RefreshDepositSettlementChequeRows(
+        IReadOnlyList<DepositSettlementSnapshot> snapshots,
+        IReadOnlyList<Party> parties)
+    {
+        DepositSettlementChequeRows.Clear();
+        var selected = SelectedDepositSettlementId is Guid settlementId
+            ? snapshots.FirstOrDefault(item => item.Settlement.Id == settlementId)
+            : null;
+
+        if (selected is null)
+        {
+            DepositSettlementSummaryText = "لا توجد تسوية محددة. حضّر تسوية من وديعة تم التحقق منها.";
+            SelectedSettlementChequeId = null;
+            return;
+        }
+
+        foreach (var item in selected.Cheques)
+        {
+            var cheque = item.Cheque;
+            var payee = parties.FirstOrDefault(party => party.Id == cheque.PayeePartyId)?.DisplayName ?? "مستفيد غير موجود";
+            DepositSettlementChequeRows.Add(new DepositSettlementChequeRow(
+                cheque.Id,
+                cheque.TreasuryAccountId,
+                cheque.Amount.Centimes,
+                cheque.ChequeType == DepositSettlementChequeType.Tax ? "ضريبة" : "صافي الوديعة",
+                payee,
+                cheque.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                GetSettlementChequeStatusLabel(item.Status),
+                item.CurrentChequeNumber ?? "لم يصدر بعد",
+                item.LastEvidenceReference ?? "—",
+                item.LastNotes ?? "—"));
+        }
+
+        DepositSettlementSummaryText =
+            $"أصل الوديعة: {selected.Settlement.OriginalAmount.ToDinars():N2} دج | " +
+            $"شيك الضريبة: {selected.Settlement.TaxAmount.ToDinars():N2} دج | " +
+            $"الشيك الصافي: {selected.Settlement.NetAmount.ToDinars():N2} دج\n" +
+            "تُسجل كل حالة شيك كحدث مستقل. ولا تُعد التسوية مكتملة حتى يثبت خصم جميع الشيكات من حساب الخزينة.";
+
+        if (SelectedSettlementChequeId is null
+            || DepositSettlementChequeRows.All(item => item.Id != SelectedSettlementChequeId))
+            SelectedSettlementChequeId = DepositSettlementChequeRows.FirstOrDefault()?.Id;
+    }
+
+    private void RefreshSettlementClearingEntryOptions()
+    {
+        var selectedCheque = SelectedSettlementChequeId is Guid chequeId
+            ? DepositSettlementChequeRows.FirstOrDefault(item => item.Id == chequeId)
+            : null;
+
+        var matchingEntries = selectedCheque is null
+            ? Array.Empty<LedgerEntry>()
+            : _availableSettlementClearingEntries
+                .Where(item => item.TreasuryAccountId == selectedCheque.TreasuryAccountId
+                    && item.Amount.Centimes == selectedCheque.AmountCentimes)
+                .ToArray();
+
+        SettlementClearingEntryOptions = matchingEntries
+            .Select(item => new ChoiceItem<Guid>(
+                item.Id,
+                $"{item.OccurredOn:dd/MM/yyyy} | {item.Amount.ToDinars():N2} دج | {item.Reference ?? "بلا مرجع"}"))
+            .ToArray();
+
+        if (SelectedSettlementClearingEntryId is Guid selectedId
+            && SettlementClearingEntryOptions.All(item => item.Value != selectedId))
+            SelectedSettlementClearingEntryId = null;
+        if (SelectedSettlementClearingEntryId is null)
+            SelectedSettlementClearingEntryId = SettlementClearingEntryOptions.FirstOrDefault()?.Value;
+    }
+
+    private static string GetSettlementChequeStatusLabel(DepositSettlementChequeStatus status) =>
+        status switch
+        {
+            DepositSettlementChequeStatus.Draft => "مسودة",
+            DepositSettlementChequeStatus.Issued => "صادر",
+            DepositSettlementChequeStatus.Delivered => "مسلّم",
+            DepositSettlementChequeStatus.Cleared => "مصروف/مخصوم",
+            DepositSettlementChequeStatus.Returned => "مرتجع",
+            DepositSettlementChequeStatus.Rejected => "مرفوض",
+            DepositSettlementChequeStatus.Cancelled => "ملغى",
+            _ => "غير معروف"
+        };
+
+    private async Task PrepareDepositSettlementAsync()
+    {
+        try
+        {
+            if (SelectedSettlementDepositId is not Guid depositId)
+            {
+                StatusMessage = "اختر وديعة تم التحقق منها أولاً.";
+                return;
+            }
+
+            var settlement = await _depositSettlementService.PrepareAsync(depositId);
+            SelectedDepositSettlementId = settlement.Id;
+            await RefreshAsync();
+            StatusMessage = settlement.TaxAmount == Money.Zero
+                ? "حُضرت التسوية بشيك صافي واحد فقط؛ لم يُنشأ شيك ضريبي صفري."
+                : "حُضرت التسوية بشيكي الضريبة والصافي، ومجموعهما يساوي أصل الوديعة.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تحضير تسوية الوديعة: {exception.Message}";
+        }
+    }
+
+    private async Task RecordSettlementChequeEventAsync()
+    {
+        try
+        {
+            if (SelectedSettlementChequeId is not Guid chequeId || SettlementChequeEventDate is null)
+            {
+                StatusMessage = "اختر شيكاً وحدد تاريخ الحدث.";
+                return;
+            }
+
+            string? chequeNumber = null;
+            DateOnly? chequeDate = null;
+            string? evidenceReference = null;
+            string? notes = SettlementChequeNotes;
+            Guid? clearingEntryId = null;
+
+            switch (SelectedSettlementChequeEventType)
+            {
+                case DepositSettlementChequeEventType.Issued:
+                    if (string.IsNullOrWhiteSpace(SettlementChequeNumber) || SettlementChequeDate is null)
+                    {
+                        StatusMessage = "إصدار الشيك يتطلب رقمه وتاريخه.";
+                        return;
+                    }
+                    chequeNumber = SettlementChequeNumber;
+                    chequeDate = DateOnly.FromDateTime(SettlementChequeDate.Value);
+                    break;
+
+                case DepositSettlementChequeEventType.Delivered:
+                    if (string.IsNullOrWhiteSpace(SettlementChequeEvidenceReference))
+                    {
+                        StatusMessage = "أدخل مرجع أو وصل تسليم الشيك.";
+                        return;
+                    }
+                    evidenceReference = SettlementChequeEvidenceReference;
+                    break;
+
+                case DepositSettlementChequeEventType.Cleared:
+                    if (string.IsNullOrWhiteSpace(SettlementChequeEvidenceReference)
+                        || SelectedSettlementClearingEntryId is not Guid ledgerEntryId)
+                    {
+                        StatusMessage = "إثبات صرف الشيك يتطلب مرجع كشف الخزينة وحركة دفع مرحلة مطابقة للمبلغ والحساب.";
+                        return;
+                    }
+                    evidenceReference = SettlementChequeEvidenceReference;
+                    clearingEntryId = ledgerEntryId;
+                    break;
+
+                case DepositSettlementChequeEventType.Returned:
+                case DepositSettlementChequeEventType.Rejected:
+                case DepositSettlementChequeEventType.Cancelled:
+                    if (string.IsNullOrWhiteSpace(SettlementChequeNotes))
+                    {
+                        StatusMessage = "تسجيل الإرجاع أو الرفض أو الإلغاء يتطلب سبباً.";
+                        return;
+                    }
+                    break;
+
+                default:
+                    StatusMessage = "نوع حدث الشيك غير معروف.";
+                    return;
+            }
+
+            var occurredAt = new DateTimeOffset(
+                DateTime.SpecifyKind(SettlementChequeEventDate.Value.Date, DateTimeKind.Local)).ToUniversalTime();
+
+            await _depositSettlementService.RecordChequeEventAsync(
+                chequeId,
+                SelectedSettlementChequeEventType,
+                occurredAt,
+                chequeNumber,
+                chequeDate,
+                evidenceReference,
+                notes,
+                clearingEntryId);
+
+            SettlementChequeNumber = string.Empty;
+            SettlementChequeEvidenceReference = string.Empty;
+            SettlementChequeNotes = string.Empty;
+            await RefreshAsync();
+            StatusMessage = SelectedSettlementChequeEventType == DepositSettlementChequeEventType.Cleared
+                ? "سُجل خصم الشيك بعد ربطه بقيد دفع مرحّل من الحساب نفسه وبالمبلغ نفسه."
+                : "تم حفظ حدث الشيك مع الاحتفاظ بتاريخ حالاته السابق.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل حدث الشيك: {exception.Message}";
+        }
+    }
+
     private async Task RegisterOfficeDepositAsync()
     {
         try
@@ -1955,7 +2255,8 @@ public sealed class MainWindowViewModel : ObservableObject
         status switch
         {
             OfficeDepositStatus.PendingTaxVerification => "بانتظار التحقق الجبائي",
-            OfficeDepositStatus.TaxVerified => "تم التحقق",
+            OfficeDepositStatus.TaxVerified => "تم التحقق الجبائي",
+            OfficeDepositStatus.SettlementPrepared => "التسوية محضّرة — بانتظار خصم الشيكات",
             OfficeDepositStatus.Settled => "تمت التسوية",
             OfficeDepositStatus.Cancelled => "ملغى",
             _ => "غير معروف"
@@ -2053,6 +2354,8 @@ public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Ref
     public string DisplayText => $"{Reference} | {AmountText} | {StatusLabel}";
 }
 public sealed record TaxVerificationRow(string DepositReference, string DocumentReference, string DocumentDateText, string TaxOfficeName, string DocumentedDebtAmountText, string Notes);
+public sealed record DepositSettlementRow(Guid Id, Guid DepositId, string DepositReference, string OriginalAmountText, string TaxAmountText, string NetAmountText, string ChequeStatusSummary);
+public sealed record DepositSettlementChequeRow(Guid Id, Guid TreasuryAccountId, long AmountCentimes, string ChequeTypeLabel, string PayeeName, string AmountText, string StatusLabel, string ChequeNumber, string EvidenceReference, string Notes);
 public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string IncomingChequeNumber, string Reference)
 {
     public string DisplayText => $"{OccurredOnText} | {AmountText} | {IncomingChequeNumber} | {Reference}";
