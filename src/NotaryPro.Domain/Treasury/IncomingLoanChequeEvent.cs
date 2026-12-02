@@ -69,8 +69,8 @@ public sealed class IncomingLoanChequeEvent
 
         if (eventType == IncomingLoanChequeEventType.Collected)
         {
-            if (sdcLedgerEntryId is null or { } when sdcLedgerEntryId == Guid.Empty
-                || treasuryAccountId is null or { } when treasuryAccountId == Guid.Empty)
+            if (sdcLedgerEntryId is not Guid ledgerEntryId || ledgerEntryId == Guid.Empty
+                || treasuryAccountId is not Guid accountId || accountId == Guid.Empty)
                 throw new ArgumentException("A collected cheque must link to a posted SDC ledger entry and account.");
         }
         else if (sdcLedgerEntryId is not null || treasuryAccountId is not null)
@@ -106,6 +106,22 @@ public sealed class IncomingLoanChequeEvent
             validated.OccurredAtUtc, validated.RecordedAtUtc, validated.Reference,
             validated.Notes, validated.SdcLedgerEntryId, validated.TreasuryAccountId);
     }
+
+    public static bool IsAllowedTransition(
+        IncomingLoanChequeStatus current,
+        IncomingLoanChequeEventType next) =>
+        (current, next) switch
+        {
+            (IncomingLoanChequeStatus.Received, IncomingLoanChequeEventType.Deposited) => true,
+            (IncomingLoanChequeStatus.Received, IncomingLoanChequeEventType.Rejected) => true,
+            (IncomingLoanChequeStatus.Received, IncomingLoanChequeEventType.Cancelled) => true,
+            (IncomingLoanChequeStatus.Deposited, IncomingLoanChequeEventType.PendingCollection) => true,
+            (IncomingLoanChequeStatus.Deposited, IncomingLoanChequeEventType.Returned) => true,
+            (IncomingLoanChequeStatus.PendingCollection, IncomingLoanChequeEventType.Collected) => true,
+            (IncomingLoanChequeStatus.PendingCollection, IncomingLoanChequeEventType.Returned) => true,
+            (IncomingLoanChequeStatus.Returned, IncomingLoanChequeEventType.Deposited) => true,
+            _ => false
+        };
 
     public static IncomingLoanChequeStatus ToStatus(IncomingLoanChequeEventType eventType) =>
         eventType switch
