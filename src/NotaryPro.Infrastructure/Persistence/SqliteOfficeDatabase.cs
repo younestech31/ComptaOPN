@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 4;
+    internal const int CurrentSchemaVersion = 5;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -452,6 +452,66 @@ internal static class SqliteSchemaMigrator
                 """
                 CREATE INDEX IF NOT EXISTS IX_treasury_statement_lines_statement_date
                     ON treasury_statement_lines(statement_id, occurred_on);
+                """
+            ]),
+        new(
+            5,
+            "20261202_0004_sdc_client_subledger",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS parties (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    display_name TEXT NOT NULL COLLATE NOCASE,
+                    party_type TEXT NOT NULL CHECK (party_type IN ('Individual', 'Organization')),
+                    notes TEXT NULL,
+                    created_at_utc_unix_ms INTEGER NOT NULL CHECK (created_at_utc_unix_ms > 0),
+                    CONSTRAINT CK_parties_display_name CHECK (length(trim(display_name)) > 0)
+                );
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_parties_display_name
+                    ON parties(display_name);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS sdc_client_ledger_entries (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    party_id TEXT NOT NULL,
+                    treasury_account_id TEXT NOT NULL,
+                    source_ledger_entry_id TEXT NOT NULL,
+                    entry_type TEXT NOT NULL CHECK (entry_type IN ('Allocation', 'Payment', 'Correction')),
+                    direction TEXT NOT NULL CHECK (direction IN ('Receipt', 'Disbursement')),
+                    amount_centimes INTEGER NOT NULL CHECK (amount_centimes > 0),
+                    occurred_on TEXT NOT NULL,
+                    recorded_at_utc_unix_ms INTEGER NOT NULL CHECK (recorded_at_utc_unix_ms > 0),
+                    reference TEXT NULL,
+                    notes TEXT NULL,
+                    reverses_entry_id TEXT NULL,
+                    CONSTRAINT CK_sdc_client_ledger_entries_shape CHECK (
+                        (entry_type = 'Allocation' AND direction = 'Receipt' AND reverses_entry_id IS NULL)
+                        OR
+                        (entry_type = 'Payment' AND direction = 'Disbursement' AND reverses_entry_id IS NULL)
+                        OR
+                        (entry_type = 'Correction' AND reverses_entry_id IS NOT NULL AND length(trim(notes)) > 0)
+                    ),
+                    FOREIGN KEY (party_id) REFERENCES parties(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (source_ledger_entry_id, treasury_account_id)
+                        REFERENCES ledger_entries(id, treasury_account_id) ON DELETE RESTRICT,
+                    FOREIGN KEY (reverses_entry_id)
+                        REFERENCES sdc_client_ledger_entries(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_sdc_client_ledger_entries_party_date
+                    ON sdc_client_ledger_entries(party_id, occurred_on, recorded_at_utc_unix_ms);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_sdc_client_ledger_entries_source
+                    ON sdc_client_ledger_entries(source_ledger_entry_id);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_sdc_client_ledger_entries_reverses
+                    ON sdc_client_ledger_entries(reverses_entry_id);
                 """
             ])
     ];
