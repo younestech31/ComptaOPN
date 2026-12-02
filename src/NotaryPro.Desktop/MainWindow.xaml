@@ -299,6 +299,24 @@
                                     <TextBox Grid.Column="2" Text="{Binding ClientReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع الملف أو المستند" Margin="4,0,0,0" />
                                 </Grid>
                                 <TextBox Text="{Binding ClientNotes, UpdateSourceTrigger=PropertyChanged}" ToolTip="وصف العملية أو ملاحظاتها" Margin="0,0,0,6" />
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Grid.Column="0" ItemsSource="{Binding Files}" DisplayMemberPath="Reference" SelectedValuePath="Id" SelectedValue="{Binding SelectedClientOfficeFileId}" ToolTip="ملف التوثيق" Margin="0,0,4,0" />
+                                    <ComboBox Grid.Column="1" ItemsSource="{Binding SdcClients}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectedValue="{Binding SelectedPromoterPartyId}" ToolTip="المرقي العقاري" Margin="4,0" />
+                                    <ComboBox Grid.Column="2" ItemsSource="{Binding SdcClients}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectedValue="{Binding SelectedRightsHolderPartyId}" ToolTip="صاحب الحق" Margin="4,0,0,0" />
+                                </Grid>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding ClientProjectReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع المشروع" Margin="0,0,4,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding ClientPropertyUnitReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع العقار أو الوحدة" Margin="4,0,0,0" />
+                                </Grid>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -316,6 +334,11 @@
                                         <DataGridTextColumn Header="المبلغ" Binding="{Binding AmountText}" Width="90" />
                                         <DataGridTextColumn Header="الرصيد الجاري" Binding="{Binding RunningBalanceText}" Width="105" />
                                         <DataGridTextColumn Header="مرجع الملف/المستند" Binding="{Binding Reference}" Width="*" />
+                                        <DataGridTextColumn Header="ملف التوثيق" Binding="{Binding OfficeFileReference}" Width="100" />
+                                        <DataGridTextColumn Header="المشروع" Binding="{Binding ProjectReference}" Width="100" />
+                                        <DataGridTextColumn Header="العقار/الوحدة" Binding="{Binding PropertyUnitReference}" Width="110" />
+                                        <DataGridTextColumn Header="المرقي" Binding="{Binding PromoterName}" Width="120" />
+                                        <DataGridTextColumn Header="صاحب الحق" Binding="{Binding RightsHolderName}" Width="120" />
                                     </DataGrid.Columns>
                                 </DataGrid>
                                 <Grid Margin="0,7,0,0">
@@ -331,6 +354,33 @@
                                 <Button Content="تسجيل تصحيح عكسي للسطر المحدد" Command="{Binding CorrectClientLedgerEntryCommand}" Margin="0,5,0,0" />
                             </StackPanel>
                         </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
+                        <TextBlock Text="أدوار الأطراف في ملفات التوثيق" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="الطرف الواحد يمكن أن يحمل أكثر من دور في الملف نفسه، ويمكن ربطه بملفات متعددة. لا يُفترض أن الزبون هو المودع أو صاحب الحق أو المستفيد." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding SdcClients}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectedValue="{Binding SelectedRolePartyId}" ToolTip="الطرف" Margin="0,0,4,0" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding Files}" DisplayMemberPath="Reference" SelectedValuePath="Id" SelectedValue="{Binding SelectedRoleOfficeFileId}" ToolTip="ملف التوثيق" Margin="4,0" />
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding PartyFileRoleOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedPartyFileRole}" Margin="4,0" />
+                            <Button Grid.Column="3" Content="ربط الطرف بالملف" Command="{Binding AddPartyFileRoleCommand}" Margin="4,0,0,0" />
+                        </Grid>
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding PartyFileRoleRows}" MinHeight="100" MaxHeight="170" Margin="0,8,0,0">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="الطرف" Binding="{Binding PartyName}" Width="*" />
+                                <DataGridTextColumn Header="ملف التوثيق" Binding="{Binding OfficeFileReference}" Width="150" />
+                                <DataGridTextColumn Header="الدور" Binding="{Binding RoleLabel}" Width="130" />
+                                <DataGridTextColumn Header="تاريخ الربط" Binding="{Binding CreatedOnText}" Width="100" />
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </StackPanel>
                 </Border>
 
