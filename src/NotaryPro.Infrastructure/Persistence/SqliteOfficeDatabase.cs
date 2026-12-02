@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 5;
+    internal const int CurrentSchemaVersion = 6;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -512,6 +512,48 @@ internal static class SqliteSchemaMigrator
                 """
                 CREATE INDEX IF NOT EXISTS IX_sdc_client_ledger_entries_reverses
                     ON sdc_client_ledger_entries(reverses_entry_id);
+                """
+            ]),
+        new(
+            6,
+            "20261202_0005_party_file_roles_and_financial_context",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS party_file_roles (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    party_id TEXT NOT NULL,
+                    office_file_id TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK (role IN ('Client', 'Depositor', 'RightsHolder', 'Beneficiary', 'Promoter', 'Bank', 'TaxCollector', 'Other')),
+                    created_at_utc_unix_ms INTEGER NOT NULL CHECK (created_at_utc_unix_ms > 0),
+                    FOREIGN KEY (party_id) REFERENCES parties(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (office_file_id) REFERENCES office_files(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_party_file_roles_party_file_role
+                    ON party_file_roles(party_id, office_file_id, role);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_party_file_roles_file
+                    ON party_file_roles(office_file_id);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS sdc_client_ledger_contexts (
+                    ledger_entry_id TEXT NOT NULL PRIMARY KEY,
+                    office_file_id TEXT NULL,
+                    promoter_party_id TEXT NULL,
+                    rights_holder_party_id TEXT NULL,
+                    project_reference TEXT NULL CHECK (project_reference IS NULL OR length(trim(project_reference)) > 0),
+                    property_unit_reference TEXT NULL CHECK (property_unit_reference IS NULL OR length(trim(property_unit_reference)) > 0),
+                    FOREIGN KEY (ledger_entry_id) REFERENCES sdc_client_ledger_entries(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (office_file_id) REFERENCES office_files(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (promoter_party_id) REFERENCES parties(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (rights_holder_party_id) REFERENCES parties(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_sdc_client_ledger_contexts_file
+                    ON sdc_client_ledger_contexts(office_file_id);
                 """
             ])
     ];
