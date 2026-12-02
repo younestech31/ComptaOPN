@@ -61,10 +61,8 @@ public sealed class DepositSettlementCheque
         if (amount <= Money.Zero)
             throw new InvalidOperationException("A zero-value cheque must never be created.");
 
-        var expectedPayee = chequeType == DepositSettlementChequeType.Tax
-            ? payeePartyId
-            : deposit.RightsHolderPartyId;
-        if (chequeType == DepositSettlementChequeType.Net && expectedPayee != deposit.RightsHolderPartyId)
+        if (chequeType == DepositSettlementChequeType.Net
+            && payeePartyId != deposit.RightsHolderPartyId)
             throw new InvalidOperationException("The net cheque must be payable to the deposit rights-holder.");
 
         return new DepositSettlementCheque(
