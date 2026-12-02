@@ -60,6 +60,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly IPartyFileRoleService _partyFileRoleService;
     private readonly IIncomingLoanChequeService _incomingLoanChequeService;
     private readonly IOfficeDepositService _officeDepositService;
+    private readonly ITaxVerificationService _taxVerificationService;
     private string _newClientName = string.Empty;
     private PartyType _selectedClientType = PartyType.Individual;
     private Guid? _selectedClientId;
@@ -103,6 +104,12 @@ public sealed class MainWindowViewModel : ObservableObject
     private DateTime? _depositDate = DateTime.Today;
     private string _depositReference = string.Empty;
     private string _depositNotes = string.Empty;
+    private Guid? _selectedTaxVerificationDepositId;
+    private Guid? _selectedTaxOfficePartyId;
+    private string _taxDocumentReference = string.Empty;
+    private DateTime? _taxDocumentDate = DateTime.Today;
+    private string _documentedTaxDebtAmountText = string.Empty;
+    private string _taxVerificationNotes = string.Empty;
     private Guid? _selectedClientOfficeFileId;
     private Guid? _selectedPromoterPartyId;
     private Guid? _selectedRightsHolderPartyId;
@@ -136,7 +143,8 @@ public sealed class MainWindowViewModel : ObservableObject
         ISdcClientSubledgerService clientSubledger,
         IPartyFileRoleService partyFileRoleService,
         IIncomingLoanChequeService incomingLoanChequeService,
-        IOfficeDepositService officeDepositService)
+        IOfficeDepositService officeDepositService,
+        ITaxVerificationService taxVerificationService)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
@@ -147,6 +155,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _partyFileRoleService = partyFileRoleService ?? throw new ArgumentNullException(nameof(partyFileRoleService));
         _incomingLoanChequeService = incomingLoanChequeService ?? throw new ArgumentNullException(nameof(incomingLoanChequeService));
         _officeDepositService = officeDepositService ?? throw new ArgumentNullException(nameof(officeDepositService));
+        _taxVerificationService = taxVerificationService ?? throw new ArgumentNullException(nameof(taxVerificationService));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -181,6 +190,8 @@ public sealed class MainWindowViewModel : ObservableObject
         CancelIncomingLoanChequeCommand = new AsyncRelayCommand(() => RecordIncomingChequeEventAsync(IncomingLoanChequeEventType.Cancelled));
         RegisterOfficeDepositCommand = new AsyncRelayCommand(RegisterOfficeDepositAsync);
         RefreshOfficeDepositsCommand = new AsyncRelayCommand(RefreshAsync);
+        RegisterTaxVerificationCommand = new AsyncRelayCommand(RegisterTaxVerificationAsync);
+        RefreshTaxVerificationsCommand = new AsyncRelayCommand(RefreshAsync);
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
@@ -265,6 +276,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<IncomingLoanChequeEventRow> IncomingChequeEventRows { get; } = [];
     public ObservableCollection<IncomingChequeSdcReceiptRow> IncomingChequeSdcReceipts { get; } = [];
     public ObservableCollection<OfficeDepositRow> OfficeDepositRows { get; } = [];
+    public ObservableCollection<TaxVerificationRow> TaxVerificationRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -311,6 +323,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand CancelIncomingLoanChequeCommand { get; }
     public ICommand RegisterOfficeDepositCommand { get; }
     public ICommand RefreshOfficeDepositsCommand { get; }
+    public ICommand RegisterTaxVerificationCommand { get; }
+    public ICommand RefreshTaxVerificationsCommand { get; }
 
     public string NewFileReference
     {
@@ -635,6 +649,12 @@ public sealed class MainWindowViewModel : ObservableObject
     public DateTime? DepositDate { get => _depositDate; set => SetProperty(ref _depositDate, value); }
     public string DepositReference { get => _depositReference; set => SetProperty(ref _depositReference, value); }
     public string DepositNotes { get => _depositNotes; set => SetProperty(ref _depositNotes, value); }
+    public Guid? SelectedTaxVerificationDepositId { get => _selectedTaxVerificationDepositId; set => SetProperty(ref _selectedTaxVerificationDepositId, value); }
+    public Guid? SelectedTaxOfficePartyId { get => _selectedTaxOfficePartyId; set => SetProperty(ref _selectedTaxOfficePartyId, value); }
+    public string TaxDocumentReference { get => _taxDocumentReference; set => SetProperty(ref _taxDocumentReference, value); }
+    public DateTime? TaxDocumentDate { get => _taxDocumentDate; set => SetProperty(ref _taxDocumentDate, value); }
+    public string DocumentedTaxDebtAmountText { get => _documentedTaxDebtAmountText; set => SetProperty(ref _documentedTaxDebtAmountText, value); }
+    public string TaxVerificationNotes { get => _taxVerificationNotes; set => SetProperty(ref _taxVerificationNotes, value); }
 
     public Guid? SelectedIncomingChequeId { get => _selectedIncomingChequeId; set => SetProperty(ref _selectedIncomingChequeId, value); }
     public Guid? SelectedChequeBankPartyId { get => _selectedChequeBankPartyId; set => SetProperty(ref _selectedChequeBankPartyId, value); }
@@ -1222,6 +1242,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var partyFileRoles = await _partyFileRoleService.ListAllAsync();
         var incomingCheques = await _incomingLoanChequeService.ListAsync();
         var deposits = await _officeDepositService.ListAsync();
+        var taxVerifications = await _taxVerificationService.ListAsync();
 
         Files.Clear();
         foreach (var file in files)
@@ -1420,6 +1441,10 @@ public sealed class MainWindowViewModel : ObservableObject
                 ? clientParties.FirstOrDefault(party => party.Id == beneficiaryId)?.DisplayName ?? "طرف غير موجود"
                 : "—";
             var fileReference = files.FirstOrDefault(file => file.Id == deposit.OfficeFileId)?.Reference ?? "ملف غير موجود";
+            var taxVerification = taxVerifications.FirstOrDefault(item => item.DepositId == deposit.Id);
+            var taxOfficeName = taxVerification is null
+                ? "—"
+                : clientParties.FirstOrDefault(party => party.Id == taxVerification.TaxOfficePartyId)?.DisplayName ?? "قباضة غير موجودة";
             OfficeDepositRows.Add(new OfficeDepositRow(
                 deposit.Id,
                 deposit.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
@@ -1430,8 +1455,33 @@ public sealed class MainWindowViewModel : ObservableObject
                 depositorName,
                 rightsHolderName,
                 beneficiaryName,
+                taxVerification?.DocumentReference ?? "—",
+                taxVerification?.DocumentedDebtAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")) ?? "—",
+                taxOfficeName,
                 GetDepositStatusLabel(deposit.Status)));
         }
+
+        TaxVerificationRows.Clear();
+        foreach (var verification in taxVerifications)
+        {
+            var depositReference = deposits.FirstOrDefault(item => item.Id == verification.DepositId)?.Reference ?? "وديعة غير موجودة";
+            var taxOfficeName = clientParties.FirstOrDefault(party => party.Id == verification.TaxOfficePartyId)?.DisplayName ?? "قباضة غير موجودة";
+            TaxVerificationRows.Add(new TaxVerificationRow(
+                depositReference,
+                verification.DocumentReference,
+                verification.DocumentDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                taxOfficeName,
+                verification.DocumentedDebtAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                verification.Notes ?? "—"));
+        }
+        var pendingDepositIds = OfficeDepositRows
+            .Where(item => item.StatusLabel == "بانتظار التحقق الجبائي")
+            .Select(item => item.Id)
+            .ToHashSet();
+        if (SelectedTaxVerificationDepositId is null || !pendingDepositIds.Contains(SelectedTaxVerificationDepositId.Value))
+            SelectedTaxVerificationDepositId = pendingDepositIds.FirstOrDefault() is var pendingId && pendingId != Guid.Empty
+                ? pendingId
+                : null;
         if (SelectedChequeOfficeFileId is null || Files.All(file => file.Id != SelectedChequeOfficeFileId))
             SelectedChequeOfficeFileId = Files.FirstOrDefault()?.Id;
         if (SelectedRolePartyId is null || SdcClients.All(party => party.Id != SelectedRolePartyId))
@@ -1742,6 +1792,40 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private async Task RegisterTaxVerificationAsync()
+    {
+        try
+        {
+            if (SelectedTaxVerificationDepositId is not Guid depositId
+                || SelectedTaxOfficePartyId is not Guid taxOfficePartyId
+                || TaxDocumentDate is null
+                || !MoneyInputParser.TryParseNonNegativeDinars(DocumentedTaxDebtAmountText, out var documentedDebt))
+            {
+                StatusMessage = "اختر الوديعة والقباضة، وأدخل مرجع الوثيقة وتاريخها ومبلغ الدين (يسمح بالصفر).";
+                return;
+            }
+
+            await _taxVerificationService.RegisterAsync(
+                depositId,
+                TaxDocumentReference,
+                DateOnly.FromDateTime(TaxDocumentDate.Value),
+                taxOfficePartyId,
+                Money.FromDinars(documentedDebt),
+                TaxVerificationNotes);
+            TaxDocumentReference = string.Empty;
+            DocumentedTaxDebtAmountText = string.Empty;
+            TaxVerificationNotes = string.Empty;
+            await RefreshAsync();
+            StatusMessage = documentedDebt == 0m
+                ? "سُجلت وثيقة التحقق بمبلغ دين صفر كما ورد فيها؛ لا يُنشأ شيك ضريبي صفري."
+                : "سُجل مبلغ الدين كما ورد في الوثيقة، دون أي حساب ضريبي آلي.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل وثيقة التحقق الجبائي: {exception.Message}";
+        }
+    }
+
     private async Task RegisterOfficeDepositAsync()
     {
         try
@@ -1964,7 +2048,11 @@ public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string D
 public sealed record SdcAllocationHoldRow(Guid Id, string SourceReference, string AmountText, string ReleasedAmountText, string RemainingAmountText, string Reason, string CreatedOnText, string StatusLabel);
 public sealed record IncomingLoanChequeRow(Guid Id, string ChequeNumber, string BankName, string ChequeDateText, string ApprovedAmountText, string ReleasedAmountText, string ChequeAmountText, string BorrowerName, string OfficeFileReference, string PromoterName, string LoanReference, string ProjectReference, string PropertyUnitReference, string StatusLabel);
 public sealed record IncomingLoanChequeEventRow(int Sequence, string EventTypeLabel, string OccurredAtText, string Reference, string Notes, string SdcLedgerEntryIdText);
-public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Reference, string AccountLabel, string AmountText, string OfficeFileReference, string DepositorName, string RightsHolderName, string BeneficiaryName, string StatusLabel);
+public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Reference, string AccountLabel, string AmountText, string OfficeFileReference, string DepositorName, string RightsHolderName, string BeneficiaryName, string TaxDocumentReference, string DocumentedDebtAmountText, string TaxOfficeName, string StatusLabel)
+{
+    public string DisplayText => $"{Reference} | {AmountText} | {StatusLabel}";
+}
+public sealed record TaxVerificationRow(string DepositReference, string DocumentReference, string DocumentDateText, string TaxOfficeName, string DocumentedDebtAmountText, string Notes);
 public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string IncomingChequeNumber, string Reference)
 {
     public string DisplayText => $"{OccurredOnText} | {AmountText} | {IncomingChequeNumber} | {Reference}";

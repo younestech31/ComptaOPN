@@ -135,11 +135,17 @@ public partial class App : System.Windows.Application
             var incomingLoanCheques = new IncomingLoanChequeService(
                 new SqliteIncomingLoanChequeRepository(_database!),
                 clock);
+            var officeDepositRepository = new SqliteOfficeDepositRepository(_database!);
             var officeDeposits = new OfficeDepositService(
-                new SqliteOfficeDepositRepository(_database!),
+                officeDepositRepository,
+                clock);
+            var taxVerifications = new TaxVerificationService(
+                officeDepositRepository,
+                new SqliteTaxVerificationRepository(_database!),
                 clock);
             var viewModel = new MainWindowViewModel(
-                workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger, partyFileRoles, incomingLoanCheques, officeDeposits);
+                workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger,
+                partyFileRoles, incomingLoanCheques, officeDeposits, taxVerifications);
 
             await viewModel.InitializeAsync();
 

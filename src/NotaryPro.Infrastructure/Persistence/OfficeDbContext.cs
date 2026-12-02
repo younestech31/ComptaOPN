@@ -27,6 +27,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<IncomingLoanChequeRecord> IncomingLoanCheques => Set<IncomingLoanChequeRecord>();
     public DbSet<IncomingLoanChequeEventRecord> IncomingLoanChequeEvents => Set<IncomingLoanChequeEventRecord>();
     public DbSet<OfficeDepositRecord> OfficeDeposits => Set<OfficeDepositRecord>();
+    public DbSet<TaxVerificationRecord> TaxVerifications => Set<TaxVerificationRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -342,6 +343,36 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasForeignKey(context => context.PromoterPartyId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(context => context.RightsHolderParty).WithMany()
                 .HasForeignKey(context => context.RightsHolderPartyId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TaxVerificationRecord>(entity =>
+        {
+            entity.ToTable("tax_verifications", table =>
+            {
+                table.HasCheckConstraint("CK_tax_verifications_debt_amount", "documented_debt_amount_centimes >= 0");
+                table.HasCheckConstraint("CK_tax_verifications_document_reference", "length(trim(document_reference)) > 0");
+            });
+            entity.HasKey(verification => verification.Id);
+            entity.Property(verification => verification.Id).HasColumnName("id");
+            entity.Property(verification => verification.DepositId).HasColumnName("deposit_id").IsRequired();
+            entity.Property(verification => verification.DocumentReference).HasColumnName("document_reference").HasMaxLength(120).IsRequired();
+            entity.Property(verification => verification.DocumentDate).HasColumnName("document_date")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(verification => verification.TaxOfficePartyId).HasColumnName("tax_office_party_id").IsRequired();
+            entity.Property(verification => verification.DocumentedDebtAmountCentimes).HasColumnName("documented_debt_amount_centimes").IsRequired();
+            entity.Property(verification => verification.Notes).HasColumnName("notes").HasMaxLength(500);
+            entity.Property(verification => verification.VerifiedAtUtcUnixMs).HasColumnName("verified_at_utc_unix_ms").IsRequired();
+            entity.HasOne(verification => verification.Deposit).WithOne(deposit => deposit.TaxVerification)
+                .HasForeignKey<TaxVerificationRecord>(verification => verification.DepositId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(verification => verification.TaxOfficeParty).WithMany()
+                .HasForeignKey(verification => verification.TaxOfficePartyId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(verification => verification.DepositId)
+                .IsUnique().HasDatabaseName("UX_tax_verifications_deposit");
         });
 
         modelBuilder.Entity<OfficeDepositRecord>(entity =>
@@ -739,6 +770,7 @@ public sealed class OfficeDepositRecord
     public TreasuryAccountRecord? TreasuryAccount { get; set; }
     public Guid OfficeFileId { get; set; }
     public OfficeFileRecord? OfficeFile { get; set; }
+    public TaxVerificationRecord? TaxVerification { get; set; }
     public Guid DepositorPartyId { get; set; }
     public PartyRecord? DepositorParty { get; set; }
     public Guid RightsHolderPartyId { get; set; }
@@ -751,4 +783,19 @@ public sealed class OfficeDepositRecord
     public string? Notes { get; set; }
     public long CreatedAtUtcUnixMs { get; set; }
     public OfficeDepositStatus Status { get; set; }
+}
+
+
+public sealed class TaxVerificationRecord
+{
+    public Guid Id { get; set; }
+    public Guid DepositId { get; set; }
+    public OfficeDepositRecord? Deposit { get; set; }
+    public string DocumentReference { get; set; } = string.Empty;
+    public DateOnly DocumentDate { get; set; }
+    public Guid TaxOfficePartyId { get; set; }
+    public PartyRecord? TaxOfficeParty { get; set; }
+    public long DocumentedDebtAmountCentimes { get; set; }
+    public string? Notes { get; set; }
+    public long VerifiedAtUtcUnixMs { get; set; }
 }

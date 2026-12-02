@@ -10,7 +10,13 @@ namespace NotaryPro.Application.Workspace;
 /// </summary>
 public static class MoneyInputParser
 {
-    public static bool TryParsePositiveDinars(string? input, out decimal amount)
+    public static bool TryParsePositiveDinars(string? input, out decimal amount) =>
+        TryParseDinars(input, allowZero: false, out amount);
+
+    public static bool TryParseNonNegativeDinars(string? input, out decimal amount) =>
+        TryParseDinars(input, allowZero: true, out amount);
+
+    private static bool TryParseDinars(string? input, bool allowZero, out decimal amount)
     {
         amount = 0m;
         if (string.IsNullOrWhiteSpace(input))
@@ -44,8 +50,6 @@ public static class MoneyInputParser
                 continue;
             }
 
-            // In particular, spaces, Arabic thousands separators, apostrophes,
-            // currency symbols, signs and grouping marks are intentionally rejected.
             return false;
         }
 
@@ -62,7 +66,7 @@ public static class MoneyInputParser
             return false;
         }
 
-        if (amount <= 0m)
+        if (allowZero ? amount < 0m : amount <= 0m)
         {
             amount = 0m;
             return false;

@@ -46,6 +46,30 @@ public sealed class MoneyInputParserTests
         Assert.Equal(0m, amount);
     }
 
+    [Theory]
+    [InlineData("0", 0.00)]
+    [InlineData("0,00", 0.00)]
+    [InlineData("1250,50", 1250.50)]
+    [InlineData("٠٫٠٠", 0.00)]
+    public void TryParseNonNegativeDinars_AcceptsZeroAndPositiveDocumentedAmounts(
+        string input,
+        decimal expected)
+    {
+        Assert.True(MoneyInputParser.TryParseNonNegativeDinars(input, out var actual));
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("-1")]
+    [InlineData("1,234")]
+    [InlineData("1 000")]
+    public void TryParseNonNegativeDinars_RejectsNegativeOrAmbiguousInput(string input)
+    {
+        Assert.False(MoneyInputParser.TryParseNonNegativeDinars(input, out var amount));
+        Assert.Equal(0m, amount);
+    }
+
     [Fact]
     public void TryParsePositiveDinars_IsIndependentOfCurrentCulture()
     {

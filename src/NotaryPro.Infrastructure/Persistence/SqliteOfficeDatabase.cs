@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 9;
+    internal const int CurrentSchemaVersion = 10;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -693,6 +693,33 @@ internal static class SqliteSchemaMigrator
                 """
                 CREATE INDEX IF NOT EXISTS IX_office_deposits_office_file
                     ON office_deposits(office_file_id);
+                """
+            ]),
+        new(
+            10,
+            "20261202_0009_tax_verifications",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS tax_verifications (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    deposit_id TEXT NOT NULL,
+                    document_reference TEXT NOT NULL CHECK (length(trim(document_reference)) > 0),
+                    document_date TEXT NOT NULL,
+                    tax_office_party_id TEXT NOT NULL,
+                    documented_debt_amount_centimes INTEGER NOT NULL CHECK (documented_debt_amount_centimes >= 0),
+                    notes TEXT NULL,
+                    verified_at_utc_unix_ms INTEGER NOT NULL CHECK (verified_at_utc_unix_ms > 0),
+                    FOREIGN KEY (deposit_id) REFERENCES office_deposits(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (tax_office_party_id) REFERENCES parties(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_tax_verifications_deposit
+                    ON tax_verifications(deposit_id);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_tax_verifications_tax_office
+                    ON tax_verifications(tax_office_party_id);
                 """
             ])
     ];
