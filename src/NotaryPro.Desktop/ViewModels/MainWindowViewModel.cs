@@ -15,6 +15,7 @@ public sealed class MainWindowViewModel : ObservableObject
 {
     private readonly IOfficeWorkspaceService _workspace;
     private readonly IOfficePartyService _partyService;
+    private readonly IOpnLedgerService _opnLedger;
     private readonly ICollectionView _filesView;
     private string _newFileReference = string.Empty;
     private string _newFileTitle = string.Empty;
@@ -36,11 +37,23 @@ public sealed class MainWindowViewModel : ObservableObject
     private int _totalFiles;
     private int _openFiles;
     private int _totalMovements;
+    private string _opnAmountText = string.Empty;
+    private string _opnReference = string.Empty;
+    private string _opnNotes = string.Empty;
+    private DateTime? _opnDate = DateTime.Today;
+    private LedgerDirection _selectedOpnDirection = LedgerDirection.Receipt;
+    private Guid? _selectedOpnEntryId;
+    private string _opnEvidenceReference = string.Empty;
+    private string _opnBalanceText = "0.00";
 
-    public MainWindowViewModel(IOfficeWorkspaceService workspace, IOfficePartyService partyService)
+    public MainWindowViewModel(
+        IOfficeWorkspaceService workspace,
+        IOfficePartyService partyService,
+        IOpnLedgerService opnLedger)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
+        _opnLedger = opnLedger ?? throw new ArgumentNullException(nameof(opnLedger));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -50,6 +63,8 @@ public sealed class MainWindowViewModel : ObservableObject
         ArchiveSelectedFileCommand = new AsyncRelayCommand(ArchiveSelectedFileAsync, CanArchiveSelectedFile);
         ConfirmSettlementCommand = new AsyncRelayCommand(ConfirmSettlementAsync, CanSettleSelectedMovement);
         RejectSettlementCommand = new AsyncRelayCommand(RejectSettlementAsync, CanSettleSelectedMovement);
+        RegisterOpnEntryCommand = new AsyncRelayCommand(RegisterOpnEntryAsync);
+        PostSelectedOpnEntryCommand = new AsyncRelayCommand(PostSelectedOpnEntryAsync, CanPostSelectedOpnEntry);
         _filesView = new ListCollectionView(Files);
         _filesView.Filter = FilterFile;
 
@@ -83,17 +98,25 @@ public sealed class MainWindowViewModel : ObservableObject
             new ChoiceItem<OfficePartyRole>(OfficePartyRole.Representative, "ممثل"),
             new ChoiceItem<OfficePartyRole>(OfficePartyRole.Other, "طرف آخر")
         ];
+
+        OpnDirectionOptions =
+        [
+            new ChoiceItem<LedgerDirection>(LedgerDirection.Receipt, "قبض"),
+            new ChoiceItem<LedgerDirection>(LedgerDirection.Disbursement, "دفع")
+        ];
     }
 
     public ObservableCollection<OfficeFileRow> Files { get; } = [];
     public ObservableCollection<MovementRow> Movements { get; } = [];
     public ObservableCollection<PartyRow> Parties { get; } = [];
+    public ObservableCollection<OpnLedgerRow> OpnEntries { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
     public IReadOnlyList<ChoiceItem<PaymentMethod>> PaymentMethodOptions { get; }
     public IReadOnlyList<ChoiceItem<FundPool>> FundPoolOptions { get; }
     public IReadOnlyList<ChoiceItem<OfficePartyRole>> PartyRoleOptions { get; }
+    public IReadOnlyList<ChoiceItem<LedgerDirection>> OpnDirectionOptions { get; }
 
     public ICommand CreateFileCommand { get; }
     public ICommand RegisterMovementCommand { get; }
@@ -103,6 +126,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand ArchiveSelectedFileCommand { get; }
     public ICommand ConfirmSettlementCommand { get; }
     public ICommand RejectSettlementCommand { get; }
+    public ICommand RegisterOpnEntryCommand { get; }
+    public ICommand PostSelectedOpnEntryCommand { get; }
 
     public string NewFileReference
     {
@@ -164,6 +189,58 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         get => _settlementNoteText;
         set => SetProperty(ref _settlementNoteText, value);
+    }
+
+    public string OpnAmountText
+    {
+        get => _opnAmountText;
+        set => SetProperty(ref _opnAmountText, value);
+    }
+
+    public string OpnReference
+    {
+        get => _opnReference;
+        set => SetProperty(ref _opnReference, value);
+    }
+
+    public string OpnNotes
+    {
+        get => _opnNotes;
+        set => SetProperty(ref _opnNotes, value);
+    }
+
+    public DateTime? OpnDate
+    {
+        get => _opnDate;
+        set => SetProperty(ref _opnDate, value);
+    }
+
+    public LedgerDirection SelectedOpnDirection
+    {
+        get => _selectedOpnDirection;
+        set => SetProperty(ref _selectedOpnDirection, value);
+    }
+
+    public Guid? SelectedOpnEntryId
+    {
+        get => _selectedOpnEntryId;
+        set
+        {
+            if (SetProperty(ref _selectedOpnEntryId, value))
+                (PostSelectedOpnEntryCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+        }
+    }
+
+    public string OpnEvidenceReference
+    {
+        get => _opnEvidenceReference;
+        set => SetProperty(ref _opnEvidenceReference, value);
+    }
+
+    public string OpnBalanceText
+    {
+        get => _opnBalanceText;
+        private set => SetProperty(ref _opnBalanceText, value);
     }
 
     public MovementKind SelectedMovementKind
@@ -253,6 +330,67 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         await RefreshAsync();
         StatusMessage = "تم فتح قاعدة البيانات المحلية المشفّرة. تُحفظ التغييرات على هذا الجهاز.";
+    }
+
+    private async Task RegisterOpnEntryAsync()
+    {
+        try
+        {
+            if (OpnDate is null)
+            {
+                StatusMessage = "حدد تاريخ حركة حساب OPN.";
+                return;
+            }
+
+            if (!MoneyInputParser.TryParsePositiveDinars(OpnAmountText, out var amount))
+            {
+                StatusMessage = "أدخل مبلغاً موجباً صحيحاً بمنزلتين عشريتين كحد أقصى.";
+                return;
+            }
+
+            var entry = await _opnLedger.RegisterPendingAsync(
+                SelectedOpnDirection,
+                amount,
+                DateOnly.FromDateTime(OpnDate.Value),
+                OpnReference,
+                OpnNotes);
+
+            OpnAmountText = string.Empty;
+            OpnReference = string.Empty;
+            OpnNotes = string.Empty;
+            await RefreshAsync();
+            SelectedOpnEntryId = entry.Id;
+            StatusMessage = "سُجلت حركة OPN بانتظار مرجع الإثبات؛ لم تدخل في الرصيد بعد.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل حركة OPN: {exception.Message}";
+        }
+    }
+
+    private bool CanPostSelectedOpnEntry() =>
+        SelectedOpnEntryId is Guid id
+        && OpnEntries.Any(entry => entry.Id == id && entry.StatusLabel == "قيد الإثبات");
+
+    private async Task PostSelectedOpnEntryAsync()
+    {
+        if (SelectedOpnEntryId is not Guid id)
+        {
+            StatusMessage = "اختر حركة OPN من الجدول أولاً.";
+            return;
+        }
+
+        try
+        {
+            await _opnLedger.PostAsync(id, OpnEvidenceReference);
+            OpnEvidenceReference = string.Empty;
+            await RefreshAsync();
+            StatusMessage = "تم ترحيل حركة OPN بعد تسجيل مرجع الإثبات وإعادة احتساب الرصيد.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر ترحيل حركة OPN: {exception.Message}";
+        }
     }
 
     private async Task CreateFileAsync()
@@ -467,6 +605,8 @@ public sealed class MainWindowViewModel : ObservableObject
         var movements = await _workspace.GetRecentMovementsAsync(30);
         var parties = await _partyService.GetPartiesAsync();
         var dashboard = await _workspace.GetDashboardAsync();
+        var opnEntries = await _opnLedger.ListRecentAsync(30);
+        var opnBalance = await _opnLedger.GetPostedBalanceAsync();
 
         Files.Clear();
         foreach (var file in files)
@@ -508,6 +648,24 @@ public sealed class MainWindowViewModel : ObservableObject
         }
         (ConfirmSettlementCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
         (RejectSettlementCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+
+        OpnEntries.Clear();
+        foreach (var entry in opnEntries)
+        {
+            OpnEntries.Add(new OpnLedgerRow(
+                entry.Id,
+                entry.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                entry.Direction == LedgerDirection.Receipt ? "قبض" : "دفع",
+                entry.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                entry.Reference ?? "—",
+                entry.EvidenceReference ?? "—",
+                entry.Status == LedgerEntryStatus.Posted ? "مرحّل" : "قيد الإثبات"));
+        }
+
+        if (SelectedOpnEntryId is null || OpnEntries.All(entry => entry.Id != SelectedOpnEntryId))
+            SelectedOpnEntryId = OpnEntries.FirstOrDefault()?.Id;
+        OpnBalanceText = opnBalance.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR"));
+        (PostSelectedOpnEntryCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
 
         Parties.Clear();
         foreach (var party in parties)
@@ -577,3 +735,4 @@ public sealed record ChoiceItem<T>(T Value, string Label);
 public sealed record OfficeFileRow(Guid Id, string Reference, string Title, string OpenedOnText, string StatusLabel);
 public sealed record MovementRow(Guid Id, string OccurredOnText, string OfficeFileReference, string KindLabel, string PaymentMethodLabel, string FundPoolLabel, string AmountText, string DocumentReference, string Notes, string SettlementStatusLabel, string SettlementNote);
 public sealed record PartyRow(string OfficeFileReference, string FullName, string RoleLabel);
+public sealed record OpnLedgerRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string EvidenceReference, string StatusLabel);
