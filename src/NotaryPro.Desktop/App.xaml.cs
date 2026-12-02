@@ -120,7 +120,10 @@ public partial class App : System.Windows.Application
             var opnLedger = new OpnLedgerService(
                 new SqliteOpnLedgerRepository(_database!),
                 clock);
-            var viewModel = new MainWindowViewModel(workspace, partyService, opnLedger);
+            var sdcLedger = new SdcLedgerService(
+                new SqliteSdcLedgerRepository(_database!),
+                clock);
+            var viewModel = new MainWindowViewModel(workspace, partyService, opnLedger, sdcLedger);
 
             await viewModel.InitializeAsync();
 

@@ -17,6 +17,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly IOfficeWorkspaceService _workspace;
     private readonly IOfficePartyService _partyService;
     private readonly IOpnLedgerService _opnLedger;
+    private readonly ISdcLedgerService _sdcLedger;
     private readonly ICollectionView _filesView;
     private string _newFileReference = string.Empty;
     private string _newFileTitle = string.Empty;
@@ -46,15 +47,25 @@ public sealed class MainWindowViewModel : ObservableObject
     private Guid? _selectedOpnEntryId;
     private string _opnEvidenceReference = string.Empty;
     private string _opnBalanceText = "0.00";
+    private string _sdcAmountText = string.Empty;
+    private string _sdcReference = string.Empty;
+    private string _sdcNotes = string.Empty;
+    private DateTime? _sdcDate = DateTime.Today;
+    private LedgerDirection _selectedSdcDirection = LedgerDirection.Receipt;
+    private Guid? _selectedSdcEntryId;
+    private string _sdcEvidenceReference = string.Empty;
+    private string _sdcBalanceText = "0.00";
 
     public MainWindowViewModel(
         IOfficeWorkspaceService workspace,
         IOfficePartyService partyService,
-        IOpnLedgerService opnLedger)
+        IOpnLedgerService opnLedger,
+        ISdcLedgerService sdcLedger)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
         _opnLedger = opnLedger ?? throw new ArgumentNullException(nameof(opnLedger));
+        _sdcLedger = sdcLedger ?? throw new ArgumentNullException(nameof(sdcLedger));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -66,6 +77,8 @@ public sealed class MainWindowViewModel : ObservableObject
         RejectSettlementCommand = new AsyncRelayCommand(RejectSettlementAsync, CanSettleSelectedMovement);
         RegisterOpnEntryCommand = new AsyncRelayCommand(RegisterOpnEntryAsync);
         PostSelectedOpnEntryCommand = new AsyncRelayCommand(PostSelectedOpnEntryAsync, CanPostSelectedOpnEntry);
+        RegisterSdcEntryCommand = new AsyncRelayCommand(RegisterSdcEntryAsync);
+        PostSelectedSdcEntryCommand = new AsyncRelayCommand(PostSelectedSdcEntryAsync, CanPostSelectedSdcEntry);
         _filesView = new ListCollectionView(Files);
         _filesView.Filter = FilterFile;
 
@@ -111,6 +124,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<MovementRow> Movements { get; } = [];
     public ObservableCollection<PartyRow> Parties { get; } = [];
     public ObservableCollection<OpnLedgerRow> OpnEntries { get; } = [];
+    public ObservableCollection<SdcLedgerRow> SdcEntries { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -129,6 +143,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand RejectSettlementCommand { get; }
     public ICommand RegisterOpnEntryCommand { get; }
     public ICommand PostSelectedOpnEntryCommand { get; }
+    public ICommand RegisterSdcEntryCommand { get; }
+    public ICommand PostSelectedSdcEntryCommand { get; }
 
     public string NewFileReference
     {
@@ -242,6 +258,58 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         get => _opnBalanceText;
         private set => SetProperty(ref _opnBalanceText, value);
+    }
+
+    public string SdcAmountText
+    {
+        get => _sdcAmountText;
+        set => SetProperty(ref _sdcAmountText, value);
+    }
+
+    public string SdcReference
+    {
+        get => _sdcReference;
+        set => SetProperty(ref _sdcReference, value);
+    }
+
+    public string SdcNotes
+    {
+        get => _sdcNotes;
+        set => SetProperty(ref _sdcNotes, value);
+    }
+
+    public DateTime? SdcDate
+    {
+        get => _sdcDate;
+        set => SetProperty(ref _sdcDate, value);
+    }
+
+    public LedgerDirection SelectedSdcDirection
+    {
+        get => _selectedSdcDirection;
+        set => SetProperty(ref _selectedSdcDirection, value);
+    }
+
+    public Guid? SelectedSdcEntryId
+    {
+        get => _selectedSdcEntryId;
+        set
+        {
+            if (SetProperty(ref _selectedSdcEntryId, value))
+                (PostSelectedSdcEntryCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+        }
+    }
+
+    public string SdcEvidenceReference
+    {
+        get => _sdcEvidenceReference;
+        set => SetProperty(ref _sdcEvidenceReference, value);
+    }
+
+    public string SdcBalanceText
+    {
+        get => _sdcBalanceText;
+        private set => SetProperty(ref _sdcBalanceText, value);
     }
 
     public MovementKind SelectedMovementKind
@@ -391,6 +459,67 @@ public sealed class MainWindowViewModel : ObservableObject
         catch (Exception exception)
         {
             StatusMessage = $"تعذر ترحيل حركة OPN: {exception.Message}";
+        }
+    }
+
+    private async Task RegisterSdcEntryAsync()
+    {
+        try
+        {
+            if (SdcDate is null)
+            {
+                StatusMessage = "حدد تاريخ حركة حساب SDC.";
+                return;
+            }
+
+            if (!MoneyInputParser.TryParsePositiveDinars(SdcAmountText, out var amount))
+            {
+                StatusMessage = "أدخل مبلغاً موجباً صحيحاً بمنزلتين عشريتين كحد أقصى.";
+                return;
+            }
+
+            var entry = await _sdcLedger.RegisterPendingAsync(
+                SelectedSdcDirection,
+                Money.FromDinars(amount),
+                DateOnly.FromDateTime(SdcDate.Value),
+                SdcReference,
+                SdcNotes);
+
+            SdcAmountText = string.Empty;
+            SdcReference = string.Empty;
+            SdcNotes = string.Empty;
+            await RefreshAsync();
+            SelectedSdcEntryId = entry.Id;
+            StatusMessage = "سُجلت حركة SDC قيد الإثبات؛ لا تدخل في الرصيد حتى يثبت القيد الفعلي في كشف الحساب.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل حركة SDC: {exception.Message}";
+        }
+    }
+
+    private bool CanPostSelectedSdcEntry() =>
+        SelectedSdcEntryId is Guid id
+        && SdcEntries.Any(entry => entry.Id == id && entry.StatusLabel == "قيد الإثبات");
+
+    private async Task PostSelectedSdcEntryAsync()
+    {
+        if (SelectedSdcEntryId is not Guid id)
+        {
+            StatusMessage = "اختر حركة SDC من الجدول أولاً.";
+            return;
+        }
+
+        try
+        {
+            await _sdcLedger.PostAsync(id, SdcEvidenceReference);
+            SdcEvidenceReference = string.Empty;
+            await RefreshAsync();
+            StatusMessage = "تم ترحيل حركة SDC بعد إدخال مرجع إثبات القيد الفعلي في كشف الحساب.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر ترحيل حركة SDC: {exception.Message}";
         }
     }
 
@@ -608,6 +737,8 @@ public sealed class MainWindowViewModel : ObservableObject
         var dashboard = await _workspace.GetDashboardAsync();
         var opnEntries = await _opnLedger.ListRecentAsync(30);
         var opnBalance = await _opnLedger.GetPostedBalanceAsync();
+        var sdcEntries = await _sdcLedger.ListRecentAsync(30);
+        var sdcBalance = await _sdcLedger.GetPostedBalanceAsync();
 
         Files.Clear();
         foreach (var file in files)
@@ -667,6 +798,24 @@ public sealed class MainWindowViewModel : ObservableObject
             SelectedOpnEntryId = OpnEntries.FirstOrDefault()?.Id;
         OpnBalanceText = opnBalance.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR"));
         (PostSelectedOpnEntryCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
+
+        SdcEntries.Clear();
+        foreach (var entry in sdcEntries)
+        {
+            SdcEntries.Add(new SdcLedgerRow(
+                entry.Id,
+                entry.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                entry.Direction == LedgerDirection.Receipt ? "قبض" : "دفع",
+                entry.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                entry.Reference ?? "—",
+                entry.EvidenceReference ?? "—",
+                entry.Status == LedgerEntryStatus.Posted ? "مرحّل" : "قيد الإثبات"));
+        }
+
+        if (SelectedSdcEntryId is null || SdcEntries.All(entry => entry.Id != SelectedSdcEntryId))
+            SelectedSdcEntryId = SdcEntries.FirstOrDefault()?.Id;
+        SdcBalanceText = sdcBalance.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR"));
+        (PostSelectedSdcEntryCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
 
         Parties.Clear();
         foreach (var party in parties)
@@ -737,3 +886,4 @@ public sealed record OfficeFileRow(Guid Id, string Reference, string Title, stri
 public sealed record MovementRow(Guid Id, string OccurredOnText, string OfficeFileReference, string KindLabel, string PaymentMethodLabel, string FundPoolLabel, string AmountText, string DocumentReference, string Notes, string SettlementStatusLabel, string SettlementNote);
 public sealed record PartyRow(string OfficeFileReference, string FullName, string RoleLabel);
 public sealed record OpnLedgerRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string EvidenceReference, string StatusLabel);
+public sealed record SdcLedgerRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string EvidenceReference, string StatusLabel);
