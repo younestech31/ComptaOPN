@@ -107,6 +107,7 @@ public sealed class TaxVerificationTests
             await new SqliteOfficeFileRepository(database).AddAsync(file, CancellationToken);
 
             var deposits = new OfficeDepositService(new SqliteOfficeDepositRepository(database), clock);
+            var sdcLedger = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
             var taxService = new TaxVerificationService(
                 new SqliteOfficeDepositRepository(database),
                 new SqliteTaxVerificationRepository(database), clock);
@@ -123,7 +124,7 @@ public sealed class TaxVerificationTests
             Assert.Equal(OfficeDepositStatus.TaxVerified,
                 (await deposits.GetAsync(deposit.Id, CancellationToken))?.Status);
             Assert.Single(await taxService.ListAsync(CancellationToken));
-            Assert.Empty(await new SqliteSdcLedgerRepository(database).ListPostedAsync(CancellationToken));
+            Assert.Equal(Money.Zero, await sdcLedger.GetPostedBalanceAsync(CancellationToken));
         }
         finally
         {
