@@ -9,6 +9,7 @@ public sealed record CashMovementListItem(
     string OfficeFileReference,
     MovementKind Kind,
     PaymentMethod PaymentMethod,
+    FundPool FundPool,
     Money Amount,
     DateOnly OccurredOn,
     string? Reference,

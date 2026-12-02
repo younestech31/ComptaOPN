@@ -12,6 +12,7 @@ public sealed class CashMovementTests
             Guid.NewGuid(),
             MovementKind.Receipt,
             PaymentMethod.Cheque,
+            FundPool.ThirdParty,
             Money.FromDinars(1000m),
             new DateOnly(2026, 12, 2),
             "CHECK-001",
@@ -31,7 +32,23 @@ public sealed class CashMovementTests
             Guid.NewGuid(),
             MovementKind.Receipt,
             PaymentMethod.Cash,
+            FundPool.Office,
             Money.FromDinars(dinars),
+            new DateOnly(2026, 12, 2),
+            null,
+            null,
+            DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void Create_RejectsUndefinedFundPool()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => CashMovement.Create(
+            Guid.NewGuid(),
+            MovementKind.Receipt,
+            PaymentMethod.Cash,
+            (FundPool)99,
+            Money.FromDinars(10m),
             new DateOnly(2026, 12, 2),
             null,
             null,

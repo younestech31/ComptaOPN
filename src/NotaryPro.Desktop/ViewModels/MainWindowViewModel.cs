@@ -22,6 +22,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private Guid? _selectedMovementFileId;
     private MovementKind _selectedMovementKind = MovementKind.Receipt;
     private PaymentMethod _selectedPaymentMethod = PaymentMethod.Cash;
+    private FundPool _selectedFundPool = FundPool.Office;
     private OfficePartyRole _selectedPartyRole = OfficePartyRole.Other;
     private string _movementAmountText = string.Empty;
     private string _movementReference = string.Empty;
@@ -62,6 +63,12 @@ public sealed class MainWindowViewModel : ObservableObject
             new ChoiceItem<PaymentMethod>(PaymentMethod.Other, "أخرى")
         ];
 
+        FundPoolOptions =
+        [
+            new ChoiceItem<FundPool>(FundPool.Office, "أموال المكتب"),
+            new ChoiceItem<FundPool>(FundPool.ThirdParty, "أموال الغير / الأمانات")
+        ];
+
         PartyRoleOptions =
         [
             new ChoiceItem<OfficePartyRole>(OfficePartyRole.Buyer, "مشتري"),
@@ -79,6 +86,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
     public IReadOnlyList<ChoiceItem<PaymentMethod>> PaymentMethodOptions { get; }
+    public IReadOnlyList<ChoiceItem<FundPool>> FundPoolOptions { get; }
     public IReadOnlyList<ChoiceItem<OfficePartyRole>> PartyRoleOptions { get; }
 
     public ICommand CreateFileCommand { get; }
@@ -141,6 +149,12 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         get => _selectedPaymentMethod;
         set => SetProperty(ref _selectedPaymentMethod, value);
+    }
+
+    public FundPool SelectedFundPool
+    {
+        get => _selectedFundPool;
+        set => SetProperty(ref _selectedFundPool, value);
     }
 
     public OfficePartyRole SelectedPartyRole
@@ -214,12 +228,12 @@ public sealed class MainWindowViewModel : ObservableObject
 
         await _workspace.RegisterMovementAsync(
             new RegisterCashMovementRequest(
-                first.Id, MovementKind.Receipt, PaymentMethod.BankTransfer,
+                first.Id, MovementKind.Receipt, PaymentMethod.BankTransfer, FundPool.ThirdParty,
                 25000m, today, "DEMO-RECEIPT-001", "حركة اصطناعية لاختبار العرض"));
 
         await _workspace.RegisterMovementAsync(
             new RegisterCashMovementRequest(
-                second.Id, MovementKind.Expense, PaymentMethod.Cash,
+                second.Id, MovementKind.Expense, PaymentMethod.Cash, FundPool.Office,
                 1250.50m, today, "DEMO-EXPENSE-001", "مصروف تجريبي غير معتمد"));
 
         await _partyService.AddPartyAsync(
@@ -338,6 +352,7 @@ public sealed class MainWindowViewModel : ObservableObject
                     SelectedMovementFileId.Value,
                     SelectedMovementKind,
                     SelectedPaymentMethod,
+                    SelectedFundPool,
                     amount,
                     DateOnly.FromDateTime(DateTime.Today),
                     MovementReference,
@@ -412,6 +427,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 movement.OfficeFileReference,
                 movement.Kind == MovementKind.Receipt ? "مقبوض" : "مصروف",
                 GetPaymentMethodLabel(movement.PaymentMethod),
+                GetFundPoolLabel(movement.FundPool),
                 movement.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 movement.IsSettlementConfirmed ? "مؤكد يدوياً" : "غير مؤكد"));
         }
@@ -449,6 +465,14 @@ public sealed class MainWindowViewModel : ObservableObject
             || decimal.TryParse(raw, styles, CultureInfo.InvariantCulture, out amount);
     }
 
+    private static string GetFundPoolLabel(FundPool fundPool) =>
+        fundPool switch
+        {
+            FundPool.Office => "أموال المكتب",
+            FundPool.ThirdParty => "أموال الغير",
+            _ => "غير محدد"
+        };
+
     private static string GetPartyRoleLabel(OfficePartyRole role) =>
         role switch
         {
@@ -475,5 +499,5 @@ public sealed class MainWindowViewModel : ObservableObject
 
 public sealed record ChoiceItem<T>(T Value, string Label);
 public sealed record OfficeFileRow(Guid Id, string Reference, string Title, string OpenedOnText, string StatusLabel);
-public sealed record MovementRow(string OccurredOnText, string OfficeFileReference, string KindLabel, string PaymentMethodLabel, string AmountText, string SettlementLabel);
+public sealed record MovementRow(string OccurredOnText, string OfficeFileReference, string KindLabel, string PaymentMethodLabel, string FundPoolLabel, string AmountText, string SettlementLabel);
 public sealed record PartyRow(string OfficeFileReference, string FullName, string RoleLabel);

@@ -13,6 +13,7 @@ public sealed class CashMovement
         Guid officeFileId,
         MovementKind kind,
         PaymentMethod paymentMethod,
+        FundPool fundPool,
         Money amount,
         DateOnly occurredOn,
         string? reference,
@@ -23,6 +24,7 @@ public sealed class CashMovement
         OfficeFileId = officeFileId;
         Kind = kind;
         PaymentMethod = paymentMethod;
+        FundPool = fundPool;
         Amount = amount;
         OccurredOn = occurredOn;
         Reference = reference;
@@ -34,6 +36,7 @@ public sealed class CashMovement
     public Guid OfficeFileId { get; }
     public MovementKind Kind { get; }
     public PaymentMethod PaymentMethod { get; }
+    public FundPool FundPool { get; }
     public Money Amount { get; }
     public DateOnly OccurredOn { get; }
     public string? Reference { get; }
@@ -44,6 +47,7 @@ public sealed class CashMovement
         Guid officeFileId,
         MovementKind kind,
         PaymentMethod paymentMethod,
+        FundPool fundPool,
         Money amount,
         DateOnly occurredOn,
         string? reference,
@@ -65,6 +69,11 @@ public sealed class CashMovement
             throw new ArgumentOutOfRangeException(nameof(paymentMethod));
         }
 
+        if (!Enum.IsDefined(fundPool))
+        {
+            throw new ArgumentOutOfRangeException(nameof(fundPool));
+        }
+
         if (amount <= Money.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(amount), "The amount must be greater than zero.");
@@ -83,6 +92,7 @@ public sealed class CashMovement
             officeFileId,
             kind,
             paymentMethod,
+            fundPool,
             amount,
             occurredOn,
             normalizedReference,

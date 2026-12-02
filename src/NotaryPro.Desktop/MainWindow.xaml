@@ -135,6 +135,7 @@
                                     <DataGridTextColumn Header="الملف" Binding="{Binding OfficeFileReference}" Width="130" />
                                     <DataGridTextColumn Header="النوع" Binding="{Binding KindLabel}" Width="90" />
                                     <DataGridTextColumn Header="وسيلة الدفع" Binding="{Binding PaymentMethodLabel}" Width="120" />
+                                    <DataGridTextColumn Header="تصنيف الأموال" Binding="{Binding FundPoolLabel}" Width="125" />
                                     <DataGridTextColumn Header="المبلغ (دج)" Binding="{Binding AmountText}" Width="120" />
                                     <DataGridTextColumn Header="الحالة" Binding="{Binding SettlementLabel}" Width="100" />
                                 </DataGrid.Columns>
@@ -155,6 +156,8 @@
                             <ComboBox ItemsSource="{Binding MovementKindOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedMovementKind}" />
                             <TextBlock Text="وسيلة الدفع" FontSize="12" FontWeight="SemiBold" />
                             <ComboBox ItemsSource="{Binding PaymentMethodOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedPaymentMethod}" />
+                            <TextBlock Text="تصنيف الأموال" FontSize="12" FontWeight="SemiBold" />
+                            <ComboBox ItemsSource="{Binding FundPoolOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedFundPool}" />
                             <TextBlock Text="المبلغ بالدينار" FontSize="12" FontWeight="SemiBold" />
                             <TextBox Text="{Binding MovementAmountText, UpdateSourceTrigger=PropertyChanged}" />
                             <TextBlock Text="مرجع المستند (اختياري)" FontSize="12" FontWeight="SemiBold" />

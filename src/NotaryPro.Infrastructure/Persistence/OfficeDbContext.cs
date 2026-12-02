@@ -45,6 +45,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.HasKey(movement => movement.Id);
             entity.Property(movement => movement.Kind).HasConversion<string>().HasMaxLength(16).IsRequired();
             entity.Property(movement => movement.PaymentMethod).HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(movement => movement.FundPool).HasConversion<string>().HasMaxLength(24).IsRequired();
             entity.Property(movement => movement.Reference).HasMaxLength(120);
             entity.Property(movement => movement.Notes).HasMaxLength(500);
             entity.Property(movement => movement.AmountCentimes).IsRequired();
@@ -90,6 +91,7 @@ public sealed class CashMovementRecord
     public OfficeFileRecord? OfficeFile { get; set; }
     public MovementKind Kind { get; set; }
     public PaymentMethod PaymentMethod { get; set; }
+    public FundPool FundPool { get; set; }
     public long AmountCentimes { get; set; }
     public DateOnly OccurredOn { get; set; }
     public string? Reference { get; set; }

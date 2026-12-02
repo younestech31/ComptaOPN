@@ -89,7 +89,7 @@ public sealed class OfficeWorkspaceService(
         var officeFile = await GetRequiredFileAsync(request.OfficeFileId, cancellationToken);
         var amount = Money.FromDinars(request.AmountInDinars);
         var movement = CashMovement.Create(
-            request.OfficeFileId, request.Kind, request.PaymentMethod, amount,
+            request.OfficeFileId, request.Kind, request.PaymentMethod, request.FundPool, amount,
             request.OccurredOn, request.Reference, request.Notes, clock.UtcNow);
         await movements.AddAsync(movement, cancellationToken);
         return ToListItem(movement, officeFile.Reference);
@@ -110,5 +110,6 @@ public sealed class OfficeWorkspaceService(
     private static CashMovementListItem ToListItem(CashMovement movement, string officeFileReference) =>
         new(
             movement.Id, movement.OfficeFileId, officeFileReference, movement.Kind, movement.PaymentMethod,
+            movement.FundPool,
             movement.Amount, movement.OccurredOn, movement.Reference, false, movement.RecordedAtUtc);
 }

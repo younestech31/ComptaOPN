@@ -26,7 +26,7 @@ public sealed class OfficeWorkspaceServiceTests
         var service = CreateService();
         await Assert.ThrowsAsync<OfficeFileNotFoundException>(() =>
             service.RegisterMovementAsync(new RegisterCashMovementRequest(
-                Guid.NewGuid(), MovementKind.Receipt, PaymentMethod.Cash, 100m,
+                Guid.NewGuid(), MovementKind.Receipt, PaymentMethod.Cash, FundPool.Office, 100m,
                 new DateOnly(2026, 12, 2), null, null)));
     }
 
@@ -37,7 +37,7 @@ public sealed class OfficeWorkspaceServiceTests
         var file = await service.CreateFileAsync(
             new CreateOfficeFileRequest("CASE-002", "ملف تجريبي", new DateOnly(2026, 12, 2)));
         var movement = await service.RegisterMovementAsync(
-            new RegisterCashMovementRequest(file.Id, MovementKind.Expense, PaymentMethod.Cash,
+            new RegisterCashMovementRequest(file.Id, MovementKind.Expense, PaymentMethod.Cash, FundPool.Office,
                 1250.50m, new DateOnly(2026, 12, 2), "DOC-001", null));
 
         Assert.Equal(125050, movement.Amount.Centimes);
