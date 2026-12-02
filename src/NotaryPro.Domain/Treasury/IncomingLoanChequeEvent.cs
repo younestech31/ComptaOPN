@@ -63,9 +63,9 @@ public sealed class IncomingLoanChequeEvent
         var normalizedNotes = NormalizeOptional(notes, nameof(notes), 300);
         if (eventType == IncomingLoanChequeEventType.Deposited && string.IsNullOrWhiteSpace(normalizedReference))
             throw new ArgumentException("A bank deposit reference is required when recording cheque deposit.", nameof(reference));
-        if (eventType is IncomingLoanChequeEventType.Returned
+        if ((eventType is IncomingLoanChequeEventType.Returned
             or IncomingLoanChequeEventType.Rejected
-            or IncomingLoanChequeEventType.Cancelled
+            or IncomingLoanChequeEventType.Cancelled)
             && string.IsNullOrWhiteSpace(normalizedNotes))
             throw new ArgumentException("A reason is required for returned, rejected, or cancelled cheques.", nameof(notes));
 
