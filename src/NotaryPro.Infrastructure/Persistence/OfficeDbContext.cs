@@ -16,6 +16,8 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<OfficePartyRecord> OfficeParties => Set<OfficePartyRecord>();
     public DbSet<TreasuryAccountRecord> TreasuryAccounts => Set<TreasuryAccountRecord>();
     public DbSet<LedgerEntryRecord> LedgerEntries => Set<LedgerEntryRecord>();
+    public DbSet<TreasuryStatementRecord> TreasuryStatements => Set<TreasuryStatementRecord>();
+    public DbSet<TreasuryStatementLineRecord> TreasuryStatementLines => Set<TreasuryStatementLineRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -147,6 +149,74 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.HasIndex(entry => new { entry.TreasuryAccountId, entry.Status })
                 .HasDatabaseName("IX_ledger_entries_account_status");
         });
+
+        modelBuilder.Entity<TreasuryStatementRecord>(entity =>
+        {
+            entity.ToTable("treasury_statements", table =>
+                table.HasCheckConstraint("CK_treasury_statements_period", "period_end >= period_start"));
+            entity.HasKey(statement => statement.Id);
+            entity.Property(statement => statement.Id).HasColumnName("id");
+            entity.Property(statement => statement.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(statement => statement.Reference).HasColumnName("reference").HasMaxLength(120).IsRequired();
+            entity.Property(statement => statement.PeriodStart).HasColumnName("period_start")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(statement => statement.PeriodEnd).HasColumnName("period_end")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(statement => statement.OpeningBalanceCentimes).HasColumnName("opening_balance_centimes").IsRequired();
+            entity.Property(statement => statement.ClosingBalanceCentimes).HasColumnName("closing_balance_centimes").IsRequired();
+            entity.Property(statement => statement.RecordedAtUtcUnixMs).HasColumnName("recorded_at_utc_unix_ms").IsRequired();
+            entity.HasOne(statement => statement.TreasuryAccount).WithMany(account => account.Statements)
+                .HasForeignKey(statement => statement.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasAlternateKey(statement => new { statement.Id, statement.TreasuryAccountId });
+            entity.HasIndex(statement => new { statement.TreasuryAccountId, statement.PeriodStart, statement.PeriodEnd })
+                .IsUnique().HasDatabaseName("UX_treasury_statements_account_period");
+            entity.HasIndex(statement => new { statement.TreasuryAccountId, statement.Reference })
+                .IsUnique().HasDatabaseName("UX_treasury_statements_account_reference");
+        });
+
+        modelBuilder.Entity<TreasuryStatementLineRecord>(entity =>
+        {
+            entity.ToTable("treasury_statement_lines", table =>
+            {
+                table.HasCheckConstraint("CK_treasury_statement_lines_amount", "amount_centimes > 0");
+                table.HasCheckConstraint("CK_treasury_statement_lines_direction", "direction IN ('Receipt', 'Disbursement')");
+            });
+            entity.HasKey(line => line.Id);
+            entity.Property(line => line.Id).HasColumnName("id");
+            entity.Property(line => line.StatementId).HasColumnName("statement_id").IsRequired();
+            entity.Property(line => line.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(line => line.Direction).HasColumnName("direction")
+                .HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(line => line.AmountCentimes).HasColumnName("amount_centimes").IsRequired();
+            entity.Property(line => line.OccurredOn).HasColumnName("occurred_on")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(line => line.Reference).HasColumnName("reference").HasMaxLength(120);
+            entity.Property(line => line.Description).HasColumnName("description").HasMaxLength(300);
+            entity.Property(line => line.MatchedLedgerEntryId).HasColumnName("matched_ledger_entry_id");
+
+            entity.HasOne(line => line.Statement).WithMany(statement => statement.Lines)
+                .HasForeignKey(line => new { line.StatementId, line.TreasuryAccountId })
+                .HasPrincipalKey(statement => new { statement.Id, statement.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(line => line.MatchedLedgerEntry).WithMany()
+                .HasForeignKey(line => new { line.MatchedLedgerEntryId, line.TreasuryAccountId })
+                .HasPrincipalKey(entry => new { entry.Id, entry.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(line => line.MatchedLedgerEntryId)
+                .IsUnique().HasFilter("matched_ledger_entry_id IS NOT NULL")
+                .HasDatabaseName("UX_treasury_statement_lines_matched_entry");
+            entity.HasIndex(line => new { line.StatementId, line.OccurredOn })
+                .HasDatabaseName("IX_treasury_statement_lines_statement_date");
+        });
     }
 }
 
@@ -197,6 +267,7 @@ public sealed class TreasuryAccountRecord
     public string DisplayName { get; set; } = string.Empty;
     public bool IsActive { get; set; }
     public ICollection<LedgerEntryRecord> LedgerEntries { get; set; } = new List<LedgerEntryRecord>();
+    public ICollection<TreasuryStatementRecord> Statements { get; set; } = new List<TreasuryStatementRecord>();
 }
 
 public sealed class LedgerEntryRecord
@@ -213,4 +284,34 @@ public sealed class LedgerEntryRecord
     public string? EvidenceReference { get; set; }
     public string? Notes { get; set; }
     public long? PostedAtUtcUnixMs { get; set; }
+    public ICollection<TreasuryStatementLineRecord> StatementLines { get; set; } = new List<TreasuryStatementLineRecord>();
+}
+
+public sealed class TreasuryStatementRecord
+{
+    public Guid Id { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public string Reference { get; set; } = string.Empty;
+    public DateOnly PeriodStart { get; set; }
+    public DateOnly PeriodEnd { get; set; }
+    public long OpeningBalanceCentimes { get; set; }
+    public long ClosingBalanceCentimes { get; set; }
+    public long RecordedAtUtcUnixMs { get; set; }
+    public ICollection<TreasuryStatementLineRecord> Lines { get; set; } = new List<TreasuryStatementLineRecord>();
+}
+
+public sealed class TreasuryStatementLineRecord
+{
+    public Guid Id { get; set; }
+    public Guid StatementId { get; set; }
+    public TreasuryStatementRecord? Statement { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public LedgerDirection Direction { get; set; }
+    public long AmountCentimes { get; set; }
+    public DateOnly OccurredOn { get; set; }
+    public string? Reference { get; set; }
+    public string? Description { get; set; }
+    public Guid? MatchedLedgerEntryId { get; set; }
+    public LedgerEntryRecord? MatchedLedgerEntry { get; set; }
 }
