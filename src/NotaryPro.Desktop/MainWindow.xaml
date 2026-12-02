@@ -38,7 +38,7 @@
                 <Border Background="#FFF2D9" BorderBrush="#E8C98D" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,18">
                     <StackPanel>
                         <TextBlock Text="تنبيه مهم — النسخة الأولية غير معتمدة محاسبياً" FontWeight="Bold" Foreground="#7A4B00" FontSize="14" />
-                        <TextBlock Text="تُحفظ البيانات في قاعدة محلية مشفّرة على هذا الجهاز. لم تُختبر بعد إجراءات النسخ الاحتياطي والاستعادة على جهاز مستهدف، ولا تمثل الحركات قيوداً محاسبية معتمدة. لا تُدخل بيانات المكتب الحقيقية قبل استكمال شروط الاستخدام الواقعي."
+                        <TextBlock Text="اجتازت النسخ الاحتياطي والاستعادة اختبارات Windows آلية على بيانات اصطناعية. لم تُختبر بعد الوسائط الخارجية أو جهاز النشر، ولا تمثل الحركات قيوداً محاسبية معتمدة. لا تُدخل بيانات المكتب الحقيقية قبل استكمال شروط الاستخدام الواقعي."
                                    Foreground="#7A4B00" FontSize="12" TextWrapping="Wrap" Margin="0,5,0,0" />
                     </StackPanel>
                 </Border>
@@ -48,7 +48,12 @@
                         <TextBlock Text="لوحة المتابعة" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
                         <TextBlock Text="نظرة سريعة على الملفات والحركات المسجلة" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
                     </StackPanel>
-                    <Button DockPanel.Dock="Left" Content="تحديث العرض" Command="{Binding RefreshCommand}" Background="#E8EDF4" Foreground="{StaticResource BrandBrush}" />
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <Button Content="إنشاء نسخة احتياطية" Click="CreateBackup_Click"
+                                Background="#E8EDF4" Foreground="{StaticResource BrandBrush}" Margin="0,0,8,0" />
+                        <Button Content="تحديث العرض" Command="{Binding RefreshCommand}"
+                                Background="#E8EDF4" Foreground="{StaticResource BrandBrush}" />
+                    </StackPanel>
                 </DockPanel>
 
                 <UniformGrid Columns="3" Margin="0,0,0,18">
