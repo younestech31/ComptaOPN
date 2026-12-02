@@ -129,8 +129,11 @@ public partial class App : System.Windows.Application
             var clientSubledger = new SdcClientSubledgerService(
                 new SqliteSdcClientSubledgerRepository(_database!),
                 clock);
+            var partyFileRoles = new PartyFileRoleService(
+                new SqlitePartyFileRoleRepository(_database!),
+                clock);
             var viewModel = new MainWindowViewModel(
-                workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger);
+                workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger, partyFileRoles);
 
             await viewModel.InitializeAsync();
 
