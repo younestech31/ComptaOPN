@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NotaryPro.Application.Abstractions;
 using NotaryPro.Application.Workspace;
+using NotaryPro.Domain.Files;
 using NotaryPro.Domain.Treasury;
 using NotaryPro.Domain.ValueObjects;
 using NotaryPro.Infrastructure.Persistence;
@@ -150,6 +151,66 @@ public sealed class SqliteOpnLedgerRepositoryTests
         Assert.Throws<ArgumentException>(() => entry.Post(" ", now));
         entry.Post("SYN-EVIDENCE-001", now);
         Assert.Throws<InvalidOperationException>(() => entry.Post("SYN-EVIDENCE-002", now));
+    }
+
+    [Fact]
+    public async Task ExistingVersionTwoDatabase_UpgradesToThreeAndPreservesOfficeFiles()
+    {
+        var path = NewDatabasePath();
+        var fileId = Guid.NewGuid();
+        try
+        {
+            using (var database = new SqliteOfficeDatabase(path, Key))
+            {
+                await database.InitializeAsync(CancellationToken);
+                var files = new SqliteOfficeFileRepository(database);
+                await files.AddAsync(
+                    OfficeFile.Create(
+                        "SYN-OPN-MIGRATION-001",
+                        "Synthetic existing office file",
+                        new DateOnly(2026, 12, 2),
+                        DateTimeOffset.UtcNow),
+                    CancellationToken);
+                var saved = (await files.ListAsync(CancellationToken)).Single();
+                fileId = saved.Id;
+            }
+
+            using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key))
+            {
+                using var downgrade = connection.CreateCommand();
+                downgrade.CommandText = """
+                    DROP TABLE ledger_entries;
+                    DROP TABLE treasury_accounts;
+                    DELETE FROM schema_migrations WHERE version = 3;
+                    PRAGMA user_version = 2;
+                    """;
+                downgrade.ExecuteNonQuery();
+            }
+
+            using (var upgraded = new SqliteOfficeDatabase(path, Key))
+            {
+                await upgraded.InitializeAsync(CancellationToken);
+                var files = new SqliteOfficeFileRepository(upgraded);
+                var existing = await files.GetByIdAsync(fileId, CancellationToken);
+                Assert.NotNull(existing);
+                Assert.Equal("SYN-OPN-MIGRATION-001", existing.Reference);
+            }
+
+            using var verification = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
+            using var version = verification.CreateCommand();
+            version.CommandText = "PRAGMA user_version;";
+            Assert.Equal(3, Convert.ToInt32(version.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+            using var accounts = verification.CreateCommand();
+            accounts.CommandText = "SELECT COUNT(*) FROM treasury_accounts;";
+            Assert.Equal(2L, Convert.ToInt64(accounts.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+            using var entries = verification.CreateCommand();
+            entries.CommandText = "SELECT COUNT(*) FROM office_files;";
+            Assert.Equal(1L, Convert.ToInt64(entries.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
     }
 
     private static LedgerEntryRecord ToRecord(LedgerEntry entry) => new()
