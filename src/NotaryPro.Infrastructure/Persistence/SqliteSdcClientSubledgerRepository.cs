@@ -78,6 +78,150 @@ public sealed class SqliteSdcClientSubledgerRepository(
             return records.Select(FromRecord).ToArray();
         }, cancellationToken);
 
+    public Task<IReadOnlyList<SdcSourceAvailability>> ListSdcSourceAvailabilityAsync(
+        CancellationToken cancellationToken = default) =>
+        _database.WithContextAsync<IReadOnlyList<SdcSourceAvailability>>(async (context, token) =>
+        {
+            var accountId = await GetSdcAccountIdAsync(context, token);
+            var sourceRecords = await context.LedgerEntries.AsNoTracking()
+                .Where(item => item.TreasuryAccountId == accountId && item.Status == LedgerEntryStatus.Posted)
+                .OrderByDescending(item => item.OccurredOn)
+                .ThenByDescending(item => item.RecordedAtUtcUnixMs)
+                .ToListAsync(token);
+            var clientRecords = await context.SdcClientLedgerEntries.AsNoTracking()
+                .Where(item => item.TreasuryAccountId == accountId)
+                .ToListAsync(token);
+            var holds = await context.SdcAllocationHolds.AsNoTracking().ToListAsync(token);
+            var releases = await context.SdcAllocationHoldReleases.AsNoTracking().ToListAsync(token);
+
+            var results = new List<SdcSourceAvailability>(sourceRecords.Count);
+            foreach (var record in sourceRecords)
+            {
+                var source = FromRecord(record);
+                var distributedCentimes = CalculateDistributedCentimes(
+                    clientRecords.Where(item => item.SourceLedgerEntryId == source.Id),
+                    source.Direction);
+                var heldCentimes = source.Direction == LedgerDirection.Receipt
+                    ? CalculateActiveHeldCentimes(holds, releases, source.Id)
+                    : 0L;
+                var availableCentimes = checked(source.Amount.Centimes - distributedCentimes - heldCentimes);
+                if (distributedCentimes < 0 || heldCentimes < 0 || availableCentimes < 0)
+                    throw new InvalidDataException("SDC source distribution or hold totals exceed the posted source amount.");
+
+                results.Add(new SdcSourceAvailability(
+                    source,
+                    Money.FromCentimes(distributedCentimes),
+                    Money.FromCentimes(heldCentimes),
+                    Money.FromCentimes(availableCentimes)));
+            }
+
+            return results;
+        }, cancellationToken);
+
+    public Task AddAllocationHoldAsync(
+        SdcAllocationHold hold,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(hold);
+        return _database.WithContextAsync(async (context, token) =>
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(token);
+            var accountId = await GetSdcAccountIdAsync(context, token);
+            if (hold.TreasuryAccountId != accountId)
+                throw new InvalidOperationException("Only the SDC account can contain allocation holds.");
+
+            var sourceRecord = await context.LedgerEntries.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.Id == hold.SourceLedgerEntryId
+                    && item.TreasuryAccountId == accountId, token);
+            if (sourceRecord is null)
+                throw new KeyNotFoundException($"SDC source entry '{hold.SourceLedgerEntryId}' does not exist.");
+            var source = FromRecord(sourceRecord);
+            if (source.Status != LedgerEntryStatus.Posted || source.Direction != LedgerDirection.Receipt)
+                throw new InvalidOperationException("Only posted SDC receipts can be held.");
+
+            var clientEntries = await context.SdcClientLedgerEntries.AsNoTracking()
+                .Where(item => item.SourceLedgerEntryId == source.Id)
+                .ToListAsync(token);
+            var holds = await context.SdcAllocationHolds.AsNoTracking()
+                .Where(item => item.SourceLedgerEntryId == source.Id)
+                .ToListAsync(token);
+            var holdIds = holds.Select(item => item.Id).ToArray();
+            var releases = holdIds.Length == 0
+                ? []
+                : await context.SdcAllocationHoldReleases.AsNoTracking()
+                    .Where(item => holdIds.Contains(item.HoldId))
+                    .ToListAsync(token);
+
+            var distributed = CalculateDistributedCentimes(clientEntries, LedgerDirection.Receipt);
+            var held = CalculateActiveHeldCentimes(holds, releases, source.Id);
+            var remaining = checked(source.Amount.Centimes - distributed - held);
+            if (hold.Amount.Centimes > remaining)
+                throw new InvalidOperationException(
+                    $"The requested hold exceeds the currently available amount ({Money.FromCentimes(Math.Max(0, remaining))} DZD).");
+
+            context.SdcAllocationHolds.Add(ToRecord(hold));
+            await context.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+        }, cancellationToken);
+    }
+
+    public Task AddAllocationHoldReleaseAsync(
+        SdcAllocationHoldRelease release,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(release);
+        return _database.WithContextAsync(async (context, token) =>
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(token);
+            var holdRecord = await context.SdcAllocationHolds.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.Id == release.HoldId, token);
+            if (holdRecord is null)
+                throw new KeyNotFoundException($"Allocation hold '{release.HoldId}' does not exist.");
+
+            var accountId = await GetSdcAccountIdAsync(context, token);
+            if (holdRecord.TreasuryAccountId != accountId)
+                throw new InvalidOperationException("Only SDC allocation holds can be released here.");
+
+            var releasedCentimes = await context.SdcAllocationHoldReleases.AsNoTracking()
+                .Where(item => item.HoldId == release.HoldId)
+                .Select(item => item.AmountCentimes)
+                .SumAsync(token);
+            var remainingCentimes = checked(holdRecord.AmountCentimes - releasedCentimes);
+            if (release.Amount.Centimes > remainingCentimes)
+                throw new InvalidOperationException("The release exceeds the amount still held.");
+
+            context.SdcAllocationHoldReleases.Add(ToRecord(release));
+            await context.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+        }, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<SdcAllocationHoldView>> ListAllocationHoldsAsync(
+        CancellationToken cancellationToken = default) =>
+        _database.WithContextAsync<IReadOnlyList<SdcAllocationHoldView>>(async (context, token) =>
+        {
+            var accountId = await GetSdcAccountIdAsync(context, token);
+            var records = await context.SdcAllocationHolds.AsNoTracking()
+                .Include(item => item.Releases)
+                .Where(item => item.TreasuryAccountId == accountId)
+                .OrderByDescending(item => item.CreatedAtUtcUnixMs)
+                .ToListAsync(token);
+
+            return records.Select(record =>
+            {
+                var hold = FromRecord(record);
+                var releasedCentimes = record.Releases.Aggregate(
+                    0L, (total, item) => checked(total + item.AmountCentimes));
+                var remainingCentimes = checked(record.AmountCentimes - releasedCentimes);
+                if (remainingCentimes < 0)
+                    throw new InvalidDataException("Allocation hold releases exceed the original held amount.");
+                return new SdcAllocationHoldView(
+                    hold,
+                    Money.FromCentimes(releasedCentimes),
+                    Money.FromCentimes(remainingCentimes));
+            }).ToArray();
+        }, cancellationToken);
+
     public Task AddClientLedgerEntryAsync(
         SdcClientLedgerEntry entry,
         CancellationToken cancellationToken = default)
@@ -123,18 +267,29 @@ public sealed class SqliteSdcClientSubledgerRepository(
                 if (entry.Direction != expectedDirection || source.Direction != expectedDirection)
                     throw new InvalidOperationException("The client ledger event type does not match the source SDC movement direction.");
 
+                var duplicate = await context.SdcClientLedgerEntries.AsNoTracking()
+                    .AnyAsync(item =>
+                        item.SourceLedgerEntryId == source.Id
+                        && item.PartyId == entry.PartyId
+                        && item.EntryType == entry.EntryType
+                        && item.AmountCentimes == entry.Amount.Centimes
+                        && item.OccurredOn == entry.OccurredOn
+                        && item.Reference == entry.Reference
+                        && item.Notes == entry.Notes,
+                        token);
+                if (duplicate)
+                    throw new InvalidOperationException("An identical client allocation/payment already exists for this source movement.");
+
                 var sourceEvents = await context.SdcClientLedgerEntries.AsNoTracking()
                     .Where(item => item.SourceLedgerEntryId == source.Id)
                     .ToListAsync(token);
 
-                var distributedCentimes = sourceEvents.Aggregate(
-                    0L,
-                    (total, item) => checked(total + (
-                        item.Direction == source.Direction
-                            ? item.AmountCentimes
-                            : -item.AmountCentimes)));
+                var distributedCentimes = CalculateDistributedCentimes(sourceEvents, source.Direction);
+                var heldCentimes = source.Direction == LedgerDirection.Receipt
+                    ? await GetActiveHeldCentimesAsync(context, source.Id, token)
+                    : 0L;
 
-                var remainingCentimes = checked(source.Amount.Centimes - distributedCentimes);
+                var remainingCentimes = checked(source.Amount.Centimes - distributedCentimes - heldCentimes);
                 if (entry.Amount.Centimes > remainingCentimes)
                     throw new InvalidOperationException(
                         $"The requested amount exceeds the remaining undistributed source amount ({Money.FromCentimes(remainingCentimes)} DZD).");
@@ -199,6 +354,15 @@ public sealed class SqliteSdcClientSubledgerRepository(
                 .ToListAsync(token);
 
             var originals = clientEntries.ToDictionary(item => item.Id);
+            var holdRecords = await context.SdcAllocationHolds.AsNoTracking()
+                .Where(item => item.TreasuryAccountId == accountId)
+                .ToListAsync(token);
+            var holdIds = holdRecords.Select(item => item.Id).ToArray();
+            var holdReleases = holdIds.Length == 0
+                ? []
+                : await context.SdcAllocationHoldReleases.AsNoTracking()
+                    .Where(item => holdIds.Contains(item.HoldId))
+                    .ToListAsync(token);
             long allocationCentimes = 0;
             long paymentCentimes = 0;
             long allocationCorrectionsCentimes = 0;
@@ -239,19 +403,103 @@ public sealed class SqliteSdcClientSubledgerRepository(
             var distributedDisbursementsCentimes = checked(paymentCentimes - paymentCorrectionsCentimes);
             var unallocatedReceiptsCentimes = checked(postedReceiptsCentimes - distributedReceiptsCentimes);
             var unallocatedDisbursementsCentimes = checked(postedDisbursementsCentimes - distributedDisbursementsCentimes);
+            var heldReceiptsCentimes = CalculateActiveHeldCentimes(holdRecords, holdReleases, sourceLedgerEntryId: null);
+            var availableUnallocatedReceiptsCentimes = checked(unallocatedReceiptsCentimes - heldReceiptsCentimes);
 
-            if (unallocatedReceiptsCentimes < 0 || unallocatedDisbursementsCentimes < 0)
-                throw new InvalidDataException("The distributed SDC total exceeds the posted treasury ledger.");
+            if (unallocatedReceiptsCentimes < 0 || unallocatedDisbursementsCentimes < 0
+                || heldReceiptsCentimes < 0 || availableUnallocatedReceiptsCentimes < 0)
+                throw new InvalidDataException("The distributed or held SDC total exceeds the posted treasury ledger.");
 
             return new SdcClientDistributionTotals(
                 Money.FromCentimes(postedReceiptsCentimes),
                 Money.FromCentimes(distributedReceiptsCentimes),
                 Money.FromCentimes(unallocatedReceiptsCentimes),
+                Money.FromCentimes(heldReceiptsCentimes),
+                Money.FromCentimes(availableUnallocatedReceiptsCentimes),
                 Money.FromCentimes(postedDisbursementsCentimes),
                 Money.FromCentimes(distributedDisbursementsCentimes),
                 Money.FromCentimes(unallocatedDisbursementsCentimes),
                 Money.FromCentimes(checked(distributedReceiptsCentimes - distributedDisbursementsCentimes)));
         }, cancellationToken);
+
+    private static long CalculateDistributedCentimes(
+        IEnumerable<SdcClientLedgerEntryRecord> entries,
+        LedgerDirection sourceDirection) =>
+        entries.Aggregate(
+            0L,
+            (total, item) => checked(total + (
+                item.Direction == sourceDirection
+                    ? item.AmountCentimes
+                    : -item.AmountCentimes)));
+
+    private static long CalculateActiveHeldCentimes(
+        IEnumerable<SdcAllocationHoldRecord> holds,
+        IEnumerable<SdcAllocationHoldReleaseRecord> releases,
+        Guid? sourceLedgerEntryId)
+    {
+        var relevantHolds = sourceLedgerEntryId is Guid sourceId
+            ? holds.Where(item => item.SourceLedgerEntryId == sourceId).ToArray()
+            : holds.ToArray();
+        var releaseTotals = releases
+            .GroupBy(item => item.HoldId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Aggregate(0L, (total, item) => checked(total + item.AmountCentimes)));
+
+        return relevantHolds.Aggregate(0L, (total, hold) =>
+        {
+            releaseTotals.TryGetValue(hold.Id, out var released);
+            var remaining = checked(hold.AmountCentimes - released);
+            if (remaining < 0)
+                throw new InvalidDataException("Allocation hold releases exceed the held amount.");
+            return checked(total + remaining);
+        });
+    }
+
+    private static async Task<long> GetActiveHeldCentimesAsync(
+        OfficeDbContext context,
+        Guid sourceLedgerEntryId,
+        CancellationToken cancellationToken)
+    {
+        var holds = await context.SdcAllocationHolds.AsNoTracking()
+            .Where(item => item.SourceLedgerEntryId == sourceLedgerEntryId)
+            .ToListAsync(cancellationToken);
+        var holdIds = holds.Select(item => item.Id).ToArray();
+        var releases = holdIds.Length == 0
+            ? []
+            : await context.SdcAllocationHoldReleases.AsNoTracking()
+                .Where(item => holdIds.Contains(item.HoldId))
+                .ToListAsync(cancellationToken);
+        return CalculateActiveHeldCentimes(holds, releases, sourceLedgerEntryId);
+    }
+
+    private static SdcAllocationHoldRecord ToRecord(SdcAllocationHold hold) => new()
+    {
+        Id = hold.Id,
+        TreasuryAccountId = hold.TreasuryAccountId,
+        SourceLedgerEntryId = hold.SourceLedgerEntryId,
+        AmountCentimes = hold.Amount.Centimes,
+        Reason = hold.Reason,
+        CreatedAtUtcUnixMs = hold.CreatedAtUtc.ToUnixTimeMilliseconds()
+    };
+
+    private static SdcAllocationHold FromRecord(SdcAllocationHoldRecord record) =>
+        SdcAllocationHold.Rehydrate(
+            record.Id,
+            record.TreasuryAccountId,
+            record.SourceLedgerEntryId,
+            Money.FromCentimes(record.AmountCentimes),
+            record.Reason,
+            DateTimeOffset.FromUnixTimeMilliseconds(record.CreatedAtUtcUnixMs));
+
+    private static SdcAllocationHoldReleaseRecord ToRecord(SdcAllocationHoldRelease release) => new()
+    {
+        Id = release.Id,
+        HoldId = release.HoldId,
+        AmountCentimes = release.Amount.Centimes,
+        Reason = release.Reason,
+        ReleasedAtUtcUnixMs = release.ReleasedAtUtc.ToUnixTimeMilliseconds()
+    };
 
     private static bool HasFinancialContext(SdcClientLedgerEntry entry) =>
         entry.OfficeFileId is not null
