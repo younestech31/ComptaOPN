@@ -85,18 +85,25 @@ public sealed class SqliteOpnLedgerRepositoryTests
                 var sdc = await context.TreasuryAccounts.AsNoTracking()
                     .SingleAsync(item => item.Code == TreasuryAccountCode.SDC, CancellationToken);
                 sdcAccountId = sdc.Id;
+            }
 
-                var forbiddenEntry = LedgerEntry.CreatePending(
-                    sdcAccountId,
-                    LedgerDirection.Receipt,
-                    Money.FromDinars(9999m),
-                    new DateOnly(2026, 12, 2),
-                    "SYN-SDC-RECEIPT-001",
-                    "Synthetic SDC test entry",
-                    DateTimeOffset.UtcNow);
+            var forbiddenEntry = LedgerEntry.CreatePending(
+                sdcAccountId,
+                LedgerDirection.Receipt,
+                Money.FromDinars(9999m),
+                new DateOnly(2026, 12, 2),
+                "SYN-SDC-RECEIPT-001",
+                "Synthetic SDC test entry",
+                DateTimeOffset.UtcNow);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                repository.AddAsync(forbiddenEntry, CancellationToken));
 
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    repository.AddAsync(forbiddenEntry, CancellationToken));
+            using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key))
+            {
+                var options = new DbContextOptionsBuilder<OfficeDbContext>()
+                    .UseSqlite(connection)
+                    .Options;
+                await using var context = new OfficeDbContext(options);
 
                 var sdcPostedEntry = LedgerEntry.CreatePending(
                     sdcAccountId,
