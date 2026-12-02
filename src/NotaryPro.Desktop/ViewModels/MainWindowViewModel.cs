@@ -1844,6 +1844,9 @@ public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string D
 public sealed record SdcAllocationHoldRow(Guid Id, string SourceReference, string AmountText, string ReleasedAmountText, string RemainingAmountText, string Reason, string CreatedOnText, string StatusLabel);
 public sealed record IncomingLoanChequeRow(Guid Id, string ChequeNumber, string BankName, string ChequeDateText, string ApprovedAmountText, string ReleasedAmountText, string ChequeAmountText, string BorrowerName, string OfficeFileReference, string PromoterName, string LoanReference, string ProjectReference, string PropertyUnitReference, string StatusLabel);
 public sealed record IncomingLoanChequeEventRow(int Sequence, string EventTypeLabel, string OccurredAtText, string Reference, string Notes, string SdcLedgerEntryIdText);
-public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string Reference);
+public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string Reference)
+{
+    public string DisplayText => $"{OccurredOnText} | {AmountText} | {Reference}";
+}
 public sealed record SdcClientLedgerRow(Guid Id, string OccurredOnText, string EntryTypeLabel, string DirectionLabel, string AmountText, string RunningBalanceText, string Reference, string Notes, string SourceLedgerEntryIdText, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string PromoterName, string RightsHolderName);
 public sealed record PartyFileRoleRow(Guid Id, string PartyName, string OfficeFileReference, string RoleLabel, string CreatedOnText);
