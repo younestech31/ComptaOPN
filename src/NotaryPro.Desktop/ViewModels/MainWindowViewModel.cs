@@ -360,9 +360,9 @@ public sealed class MainWindowViewModel : ObservableObject
                 return;
             }
 
-            if (!TryParseAmount(MovementAmountText, out var amount))
+            if (!MoneyInputParser.TryParsePositiveDinars(MovementAmountText, out var amount))
             {
-                StatusMessage = "أدخل مبلغاً صحيحاً بالدينار، بحد أقصى منزلتين عشريتين.";
+                StatusMessage = "أدخل مبلغاً موجباً بمنزلتين عشريتين كحد أقصى، دون فواصل آلاف. مثال: 1250,50 أو 1250.50.";
                 return;
             }
 
@@ -530,14 +530,6 @@ public sealed class MainWindowViewModel : ObservableObject
         (CloseSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
         (ArchiveSelectedFileCommand as AsyncRelayCommand)?.NotifyCanExecuteChanged();
         _filesView.Refresh();
-    }
-
-    private static bool TryParseAmount(string? raw, out decimal amount)
-    {
-        const NumberStyles styles = NumberStyles.Number;
-        return decimal.TryParse(raw, styles, CultureInfo.CurrentCulture, out amount)
-            || decimal.TryParse(raw, styles, CultureInfo.GetCultureInfo("fr-FR"), out amount)
-            || decimal.TryParse(raw, styles, CultureInfo.InvariantCulture, out amount);
     }
 
     private static string GetSettlementStatusLabel(MovementSettlementStatus status) =>
