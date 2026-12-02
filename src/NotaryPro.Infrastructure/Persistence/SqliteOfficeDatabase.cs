@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    private const int CurrentSchemaVersion = 1;
+    internal const int CurrentSchemaVersion = 2;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -58,21 +58,26 @@ public sealed class SqliteOfficeDatabase : IDisposable
                 await using var context = new OfficeDbContext(options);
                 var schemaVersion = ReadSchemaVersion(connection);
 
-                if (schemaVersion > CurrentSchemaVersion)
+                if (schemaVersion < 0 || schemaVersion > CurrentSchemaVersion)
                 {
                     throw new InvalidOperationException(
-                        $"The database schema version ({schemaVersion}) is newer than this application supports ({CurrentSchemaVersion}).");
+                        $"The database schema version ({schemaVersion}) is not supported by this application (supported: 1..{CurrentSchemaVersion}).");
                 }
 
-                await context.Database.EnsureCreatedAsync(cancellationToken);
-
+                var effectiveSchemaVersion = schemaVersion;
                 if (schemaVersion == 0)
                 {
+                    // Version 0 is reserved for a newly created database (or an
+                    // interrupted first initialization). EnsureCreated is only
+                    // used for this baseline; it is not a schema upgrade tool.
+                    await context.Database.EnsureCreatedAsync(cancellationToken);
                     await context.Database.ExecuteSqlRawAsync(
-                        $"PRAGMA user_version = {CurrentSchemaVersion};",
+                        "PRAGMA user_version = 1;",
                         cancellationToken);
+                    effectiveSchemaVersion = 1;
                 }
 
+                SqliteSchemaMigrator.ApplyPending(connection, effectiveSchemaVersion, cancellationToken);
                 _initialized = true;
             }
             catch
@@ -306,6 +311,83 @@ public sealed class SqliteOfficeDatabase : IDisposable
 
         _passphrase = null;
         _disposed = true;
+    }
+}
+
+/// <summary>
+/// Applies small, ordered SQLite schema upgrades. Each migration and its
+/// user_version update commit atomically so a failed upgrade can be retried.
+/// </summary>
+internal static class SqliteSchemaMigrator
+{
+    private sealed record Migration(int Version, string Id, string[] Commands);
+
+    private static readonly Migration[] Migrations =
+    [
+        new(
+            2,
+            "20261202_0001_schema_migration_history",
+            [
+                """
+                CREATE TABLE schema_migrations (
+                    version INTEGER NOT NULL PRIMARY KEY CHECK (version > 0),
+                    migration_id TEXT NOT NULL UNIQUE,
+                    applied_at_utc_unix_ms INTEGER NOT NULL CHECK (applied_at_utc_unix_ms > 0)
+                );
+                """,
+                """
+                CREATE INDEX IX_schema_migrations_applied_at_utc
+                    ON schema_migrations(applied_at_utc_unix_ms);
+                """
+            ])
+    ];
+
+    public static void ApplyPending(
+        SqliteConnection connection,
+        int currentVersion,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        foreach (var migration in Migrations.Where(item => item.Version > currentVersion))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            using var transaction = connection.BeginTransaction();
+            foreach (var sql in migration.Commands)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = sql;
+                command.ExecuteNonQuery();
+            }
+
+            using (var historyCommand = connection.CreateCommand())
+            {
+                historyCommand.Transaction = transaction;
+                historyCommand.CommandText = """
+                    INSERT INTO schema_migrations (version, migration_id, applied_at_utc_unix_ms)
+                    VALUES ($version, $migrationId, $appliedAt);
+                    """;
+                historyCommand.Parameters.AddWithValue("$version", migration.Version);
+                historyCommand.Parameters.AddWithValue("$migrationId", migration.Id);
+                historyCommand.Parameters.AddWithValue(
+                    "$appliedAt",
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                historyCommand.ExecuteNonQuery();
+            }
+
+            using (var versionCommand = connection.CreateCommand())
+            {
+                versionCommand.Transaction = transaction;
+                versionCommand.CommandText = $"PRAGMA user_version = {migration.Version};";
+                versionCommand.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            currentVersion = migration.Version;
+        }
     }
 }
 
