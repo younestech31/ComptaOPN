@@ -1,0 +1,213 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using NotaryPro.Domain.Files;
+using NotaryPro.Infrastructure.Persistence;
+
+namespace NotaryPro.Domain.Tests.Infrastructure;
+
+public sealed class SqliteSchemaMigrationTests
+{
+    private const string Key = "Synthetic-Only-Schema-Migration-Key-2026";
+    private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task FreshDatabase_UsesLatestSchema_AndReinitializationIsIdempotent()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+            await database.InitializeAsync(CancellationToken);
+
+            using var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
+            Assert.Equal(2, ReadUserVersion(connection));
+            Assert.Equal(1L, ExecuteScalarLong(
+                connection,
+                "SELECT COUNT(*) FROM schema_migrations WHERE version = 2 AND migration_id = '20261202_0001_schema_migration_history';"));
+            Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations';"));
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
+    public async Task ExistingVersionOneDatabase_UpgradesAndPreservesExistingRecords()
+    {
+        var path = NewDatabasePath();
+        var fileId = Guid.NewGuid();
+        try
+        {
+            await CreateVersionOneDatabaseAsync(path, fileId);
+
+            using (var database = new SqliteOfficeDatabase(path, Key))
+            {
+                await database.InitializeAsync(CancellationToken);
+                var repository = new SqliteOfficeFileRepository(database);
+                var existing = await repository.GetByIdAsync(fileId, CancellationToken);
+
+                Assert.NotNull(existing);
+                Assert.Equal("SYN-V1-PRESERVE", existing.Reference);
+                Assert.Equal("Synthetic v1 record", existing.Title);
+                Assert.Equal(new DateOnly(2026, 11, 30), existing.OpenedOn);
+            }
+
+            using var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
+            Assert.Equal(2, ReadUserVersion(connection));
+            Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM office_files;"));
+            Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM schema_migrations WHERE version = 2;"));
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
+    public async Task FailedMigration_RollsBackSchemaAndLeavesVersionOneUntouched()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            await CreateVersionOneDatabaseAsync(path, Guid.NewGuid());
+            using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key))
+            {
+                using var blocker = connection.CreateCommand();
+                blocker.CommandText = """
+                    CREATE TABLE migration_test_blocker (id INTEGER PRIMARY KEY);
+                    CREATE INDEX IX_schema_migrations_applied_at_utc
+                        ON migration_test_blocker(id);
+                    """;
+                blocker.ExecuteNonQuery();
+            }
+
+            using (var database = new SqliteOfficeDatabase(path, Key))
+            {
+                await Assert.ThrowsAsync<SqliteException>(() => database.InitializeAsync(CancellationToken));
+            }
+
+            using var verification = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
+            Assert.Equal(1, ReadUserVersion(verification));
+            Assert.Equal(0L, ExecuteScalarLong(
+                verification,
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations';"));
+            Assert.Equal(1L, ExecuteScalarLong(verification, "SELECT COUNT(*) FROM office_files;"));
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
+    public async Task RestoreAcceptsVersionOneBackup_ThenInitializationUpgradesIt()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ComptaOPN-Schema-Restore-Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var legacyPath = Path.Combine(directory, "legacy-v1.db");
+        var backupPath = Path.Combine(directory, "legacy-v1-backup.db");
+        var restoredPath = Path.Combine(directory, "restored.db");
+        var fileId = Guid.NewGuid();
+
+        try
+        {
+            await CreateVersionOneDatabaseAsync(legacyPath, fileId);
+            using (var source = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabaseReadOnly(legacyPath, Key))
+            using (var destination = SqlCipherRuntimeGuard.CreateNewEncryptedDatabase(backupPath, Key))
+            {
+                using (var journal = destination.CreateCommand())
+                {
+                    journal.CommandText = "PRAGMA journal_mode = DELETE;";
+                    _ = journal.ExecuteScalar();
+                }
+                source.BackupDatabase(destination);
+            }
+
+            var restore = await SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
+                backupPath, restoredPath, Key, CancellationToken);
+            Assert.Null(restore.PreservedPreviousDatabasePath);
+
+            using (var database = new SqliteOfficeDatabase(restoredPath, Key))
+            {
+                await database.InitializeAsync(CancellationToken);
+                var repository = new SqliteOfficeFileRepository(database);
+                var restored = await repository.GetByIdAsync(fileId, CancellationToken);
+                Assert.NotNull(restored);
+                Assert.Equal("SYN-V1-PRESERVE", restored.Reference);
+            }
+
+            using var verification = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(restoredPath, Key);
+            Assert.Equal(2, ReadUserVersion(verification));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static async Task CreateVersionOneDatabaseAsync(string path, Guid fileId)
+    {
+        using var connection = SqlCipherRuntimeGuard.CreateNewEncryptedDatabase(path, Key);
+        var options = new DbContextOptionsBuilder<OfficeDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        await using var context = new OfficeDbContext(options);
+        await context.Database.EnsureCreatedAsync(CancellationToken);
+        context.OfficeFiles.Add(new OfficeFileRecord
+        {
+            Id = fileId,
+            Reference = "SYN-V1-PRESERVE",
+            Title = "Synthetic v1 record",
+            OpenedOn = new DateOnly(2026, 11, 30),
+            Status = OfficeFileStatus.Open,
+            CreatedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+        });
+        await context.SaveChangesAsync(CancellationToken);
+
+        using var version = connection.CreateCommand();
+        version.CommandText = "PRAGMA user_version = 1;";
+        version.ExecuteNonQuery();
+    }
+
+    private static int ReadUserVersion(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version;";
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static long ExecuteScalarLong(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string NewDatabasePath() =>
+        Path.Combine(Path.GetTempPath(), "ComptaOPN-Schema-Migration-Tests", Guid.NewGuid().ToString("N"), "office.db");
+
+    private static void DeleteDatabaseFiles(string path)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            return;
+
+        foreach (var suffix in new[] { string.Empty, "-wal", "-shm" })
+        {
+            var file = path + suffix;
+            if (File.Exists(file))
+                File.Delete(file);
+        }
+
+        Directory.Delete(directory, recursive: false);
+        var parent = Path.GetDirectoryName(directory);
+        if (!string.IsNullOrWhiteSpace(parent)
+            && Directory.Exists(parent)
+            && !Directory.EnumerateFileSystemEntries(parent).Any())
+            Directory.Delete(parent);
+    }
+}

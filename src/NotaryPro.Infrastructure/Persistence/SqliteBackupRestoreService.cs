@@ -10,8 +10,6 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public static class SqliteBackupRestoreService
 {
-    private const int SupportedSchemaVersion = 1;
-
     public static async Task<EncryptedDatabaseRestoreInfo> RestoreEncryptedBackupAsync(
         string backupPath,
         string destinationPath,
@@ -135,10 +133,11 @@ public static class SqliteBackupRestoreService
                 System.Globalization.NumberStyles.Integer,
                 System.Globalization.CultureInfo.InvariantCulture,
                 out var schemaVersion)
-            || schemaVersion != SupportedSchemaVersion)
+            || schemaVersion < 1
+            || schemaVersion > SqliteOfficeDatabase.CurrentSchemaVersion)
         {
             throw new InvalidDataException(
-                $"The backup schema version '{schemaVersionText}' is not the required application schema version {SupportedSchemaVersion}.");
+                $"The backup schema version '{schemaVersionText}' is not supported (supported: 1..{SqliteOfficeDatabase.CurrentSchemaVersion}).");
         }
 
         // Do not allow an unrelated encrypted SQLite file (including an empty
