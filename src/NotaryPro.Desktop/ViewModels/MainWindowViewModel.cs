@@ -98,7 +98,6 @@ public sealed class MainWindowViewModel : ObservableObject
     private TreasuryAccountCode? _selectedDepositAccountCode;
     private Guid? _selectedDepositOfficeFileId;
     private Guid? _selectedDepositorPartyId;
-    private Guid? _selectedRightsHolderPartyId;
     private Guid? _selectedBeneficiaryPartyId;
     private string _depositAmountText = string.Empty;
     private DateTime? _depositDate = DateTime.Today;
@@ -631,7 +630,6 @@ public sealed class MainWindowViewModel : ObservableObject
     public TreasuryAccountCode? SelectedDepositAccountCode { get => _selectedDepositAccountCode; set => SetProperty(ref _selectedDepositAccountCode, value); }
     public Guid? SelectedDepositOfficeFileId { get => _selectedDepositOfficeFileId; set => SetProperty(ref _selectedDepositOfficeFileId, value); }
     public Guid? SelectedDepositorPartyId { get => _selectedDepositorPartyId; set => SetProperty(ref _selectedDepositorPartyId, value); }
-    public Guid? SelectedRightsHolderPartyId { get => _selectedRightsHolderPartyId; set => SetProperty(ref _selectedRightsHolderPartyId, value); }
     public Guid? SelectedBeneficiaryPartyId { get => _selectedBeneficiaryPartyId; set => SetProperty(ref _selectedBeneficiaryPartyId, value); }
     public string DepositAmountText { get => _depositAmountText; set => SetProperty(ref _depositAmountText, value); }
     public DateTime? DepositDate { get => _depositDate; set => SetProperty(ref _depositDate, value); }
