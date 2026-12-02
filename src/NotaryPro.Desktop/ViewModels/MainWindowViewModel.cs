@@ -937,7 +937,7 @@ public sealed class MainWindowViewModel : ObservableObject
             await RefreshAsync();
             SelectedClientId = client.Id;
             await RefreshClientSubledgerAsync();
-            StatusMessage = $"تم إنشاء سجل الزبون: {client.DisplayName}.";
+            StatusMessage = $"تم إنشاء الطرف: {client.DisplayName}.";
         }
         catch (Exception exception)
         {
