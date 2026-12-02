@@ -1,0 +1,127 @@
+using NotaryPro.Domain.ValueObjects;
+
+namespace NotaryPro.Domain.Treasury;
+
+/// <summary>
+/// A deposit file held for tax verification. This record does not itself
+/// create a treasury receipt or increase an OPN/SDC ledger balance.
+/// </summary>
+public sealed class OfficeDeposit
+{
+    private OfficeDeposit(
+        Guid id,
+        Guid treasuryAccountId,
+        Guid officeFileId,
+        Guid depositorPartyId,
+        Guid rightsHolderPartyId,
+        Guid? beneficiaryPartyId,
+        Money originalAmount,
+        DateOnly occurredOn,
+        string reference,
+        string? notes,
+        DateTimeOffset createdAtUtc,
+        OfficeDepositStatus status)
+    {
+        Id = id;
+        TreasuryAccountId = treasuryAccountId;
+        OfficeFileId = officeFileId;
+        DepositorPartyId = depositorPartyId;
+        RightsHolderPartyId = rightsHolderPartyId;
+        BeneficiaryPartyId = beneficiaryPartyId;
+        OriginalAmount = originalAmount;
+        OccurredOn = occurredOn;
+        Reference = reference;
+        Notes = notes;
+        CreatedAtUtc = createdAtUtc;
+        Status = status;
+    }
+
+    public Guid Id { get; }
+    public Guid TreasuryAccountId { get; }
+    public Guid OfficeFileId { get; }
+    public Guid DepositorPartyId { get; }
+    public Guid RightsHolderPartyId { get; }
+    public Guid? BeneficiaryPartyId { get; }
+    public Money OriginalAmount { get; }
+    public DateOnly OccurredOn { get; }
+    public string Reference { get; }
+    public string? Notes { get; }
+    public DateTimeOffset CreatedAtUtc { get; }
+    public OfficeDepositStatus Status { get; }
+
+    public static OfficeDeposit Create(
+        Guid treasuryAccountId,
+        Guid officeFileId,
+        Guid depositorPartyId,
+        Guid rightsHolderPartyId,
+        Guid? beneficiaryPartyId,
+        Money originalAmount,
+        DateOnly occurredOn,
+        string reference,
+        string? notes,
+        DateTimeOffset createdAtUtc)
+    {
+        if (treasuryAccountId == Guid.Empty || officeFileId == Guid.Empty
+            || depositorPartyId == Guid.Empty || rightsHolderPartyId == Guid.Empty
+            || beneficiaryPartyId == Guid.Empty)
+            throw new ArgumentException("Valid account, file, depositor, rights-holder, and optional beneficiary identifiers are required.");
+        if (originalAmount <= Money.Zero)
+            throw new ArgumentOutOfRangeException(nameof(originalAmount), "The original deposit amount must be positive.");
+        if (occurredOn == DateOnly.MinValue || createdAtUtc == DateTimeOffset.MinValue)
+            throw new ArgumentException("A valid deposit date and creation timestamp are required.");
+
+        var normalizedReference = NormalizeRequired(reference, nameof(reference), 120);
+        var normalizedNotes = NormalizeOptional(notes, nameof(notes), 500);
+
+        return new OfficeDeposit(
+            Guid.NewGuid(), treasuryAccountId, officeFileId,
+            depositorPartyId, rightsHolderPartyId, beneficiaryPartyId,
+            originalAmount, occurredOn, normalizedReference, normalizedNotes,
+            createdAtUtc.ToUniversalTime(), OfficeDepositStatus.PendingTaxVerification);
+    }
+
+    public static OfficeDeposit Rehydrate(
+        Guid id,
+        Guid treasuryAccountId,
+        Guid officeFileId,
+        Guid depositorPartyId,
+        Guid rightsHolderPartyId,
+        Guid? beneficiaryPartyId,
+        Money originalAmount,
+        DateOnly occurredOn,
+        string reference,
+        string? notes,
+        DateTimeOffset createdAtUtc,
+        OfficeDepositStatus status)
+    {
+        if (id == Guid.Empty || !Enum.IsDefined(status))
+            throw new ArgumentException("A valid deposit identifier and status are required.");
+        var validated = Create(
+            treasuryAccountId, officeFileId, depositorPartyId, rightsHolderPartyId,
+            beneficiaryPartyId, originalAmount, occurredOn, reference, notes, createdAtUtc);
+        return new OfficeDeposit(
+            id, validated.TreasuryAccountId, validated.OfficeFileId,
+            validated.DepositorPartyId, validated.RightsHolderPartyId,
+            validated.BeneficiaryPartyId, validated.OriginalAmount,
+            validated.OccurredOn, validated.Reference, validated.Notes,
+            validated.CreatedAtUtc, status);
+    }
+
+    private static string NormalizeRequired(string? value, string parameterName, int maxLength)
+    {
+        var normalized = value?.Trim();
+        if (string.IsNullOrWhiteSpace(normalized) || normalized.Length > maxLength || normalized.Any(char.IsControl))
+            throw new ArgumentException($"A non-empty value of at most {maxLength} characters is required.", parameterName);
+        return normalized;
+    }
+
+    private static string? NormalizeOptional(string? value, string parameterName, int maxLength)
+    {
+        var normalized = value?.Trim();
+        if (string.IsNullOrEmpty(normalized))
+            return null;
+        if (normalized.Length > maxLength || normalized.Any(char.IsControl))
+            throw new ArgumentException($"Maximum length is {maxLength} characters and control characters are not allowed.", parameterName);
+        return normalized;
+    }
+}
