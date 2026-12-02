@@ -72,6 +72,11 @@ public sealed class SdcClientSubledgerTests
             Assert.Equal(rightsHolder.Id, ledgerA[0].Entry.RightsHolderPartyId);
             Assert.Equal("SYN-PROJECT-01", ledgerA[0].Entry.ProjectReference);
             Assert.Equal("SYN-UNIT-01", ledgerA[0].Entry.PropertyUnitReference);
+            Assert.Equal(officeFile.Id, ledgerA[2].Entry.OfficeFileId);
+            Assert.Equal(promoter.Id, ledgerA[2].Entry.PromoterPartyId);
+            Assert.Equal(rightsHolder.Id, ledgerA[2].Entry.RightsHolderPartyId);
+            Assert.Equal("SYN-PROJECT-01", ledgerA[2].Entry.ProjectReference);
+            Assert.Equal("SYN-UNIT-01", ledgerA[2].Entry.PropertyUnitReference);
 
             var fileRoles = await roleRepository.ListByFileAsync(officeFile.Id, CancellationToken);
             Assert.Contains(fileRoles, role => role.PartyId == clientA.Id && role.Role == PartyFileRoleType.Client);
@@ -160,6 +165,7 @@ public sealed class SdcClientSubledgerTests
             var pending = await sdc.RegisterPendingAsync(
                 LedgerDirection.Receipt, Money.FromDinars(25m),
                 new DateOnly(2026, 12, 2), "SYN-PENDING", null, CancellationToken);
+            var postedSdcReceipt = await RegisterAndPostAsync(sdc, LedgerDirection.Receipt, 25m, "SYN-SDC-POSTED");
             var opnReceipt = await RegisterAndPostAsync(opn, LedgerDirection.Receipt, 25m, "SYN-OPN-RECEIPT");
 
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -170,6 +176,13 @@ public sealed class SdcClientSubledgerTests
                 service.AllocateReceiptAsync(
                     client.Id, opnReceipt.Id, Money.FromDinars(10m),
                     new DateOnly(2026, 12, 2), null, null, CancellationToken));
+            await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+                service.AllocateReceiptAsync(
+                    client.Id, postedSdcReceipt.Id, Money.FromDinars(10m),
+                    new DateOnly(2026, 12, 2), null, null,
+                    CancellationToken, Guid.NewGuid()));
+            var totals = await service.GetDistributionTotalsAsync(CancellationToken);
+            Assert.Equal(Money.Zero, totals.DistributedReceipts);
         }
         finally
         {
