@@ -1223,6 +1223,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var allocationHolds = await _clientSubledger.ListAllocationHoldsAsync();
         var partyFileRoles = await _partyFileRoleService.ListAllAsync();
         var incomingCheques = await _incomingLoanChequeService.ListAsync();
+        var deposits = await _officeDepositService.ListAsync();
 
         Files.Clear();
         foreach (var file in files)
@@ -1406,6 +1407,32 @@ public sealed class MainWindowViewModel : ObservableObject
 
         if (SelectedClientOfficeFileId is null || Files.All(file => file.Id != SelectedClientOfficeFileId))
             SelectedClientOfficeFileId = Files.FirstOrDefault()?.Id;
+        if (SelectedDepositOfficeFileId is null || Files.All(file => file.Id != SelectedDepositOfficeFileId))
+            SelectedDepositOfficeFileId = Files.FirstOrDefault()?.Id;
+
+        OfficeDepositRows.Clear();
+        foreach (var deposit in deposits)
+        {
+            var accountLabel = deposit.TreasuryAccountId == Guid.Empty
+                ? "غير محدد"
+                : "حساب خزينة";
+            var depositorName = clientParties.FirstOrDefault(party => party.Id == deposit.DepositorPartyId)?.DisplayName ?? "طرف غير موجود";
+            var rightsHolderName = clientParties.FirstOrDefault(party => party.Id == deposit.RightsHolderPartyId)?.DisplayName ?? "طرف غير موجود";
+            var beneficiaryName = deposit.BeneficiaryPartyId is Guid beneficiaryId
+                ? clientParties.FirstOrDefault(party => party.Id == beneficiaryId)?.DisplayName ?? "طرف غير موجود"
+                : "—";
+            var fileReference = files.FirstOrDefault(file => file.Id == deposit.OfficeFileId)?.Reference ?? "ملف غير موجود";
+            OfficeDepositRows.Add(new OfficeDepositRow(
+                deposit.Id,
+                deposit.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                deposit.Reference,
+                deposit.OriginalAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                fileReference,
+                depositorName,
+                rightsHolderName,
+                beneficiaryName,
+                GetDepositStatusLabel(deposit.Status)));
+        }
         if (SelectedChequeOfficeFileId is null || Files.All(file => file.Id != SelectedChequeOfficeFileId))
             SelectedChequeOfficeFileId = Files.FirstOrDefault()?.Id;
         if (SelectedRolePartyId is null || SdcClients.All(party => party.Id != SelectedRolePartyId))
@@ -1716,6 +1743,38 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private async Task RegisterOfficeDepositAsync()
+    {
+        try
+        {
+            if (SelectedDepositAccountCode is not TreasuryAccountCode accountCode
+                || SelectedDepositOfficeFileId is not Guid officeFileId
+                || SelectedDepositorPartyId is not Guid depositorId
+                || SelectedRightsHolderPartyId is not Guid rightsHolderId
+                || DepositDate is null
+                || !MoneyInputParser.TryParsePositiveDinars(DepositAmountText, out var amount))
+            {
+                StatusMessage = "اختر الحساب والملف والمودع وصاحب الحق، وأدخل المبلغ والتاريخ بصورة صحيحة.";
+                return;
+            }
+
+            await _officeDepositService.RegisterDepositAsync(
+                accountCode, officeFileId, depositorId, rightsHolderId,
+                SelectedBeneficiaryPartyId, Money.FromDinars(amount),
+                DateOnly.FromDateTime(DepositDate.Value),
+                DepositReference, DepositNotes);
+            DepositAmountText = string.Empty;
+            DepositReference = string.Empty;
+            DepositNotes = string.Empty;
+            await RefreshAsync();
+            StatusMessage = "تم تسجيل الوديعة بانتظار التحقق الجبائي. لم يُنشأ قيد قبض ولم يتغير رصيد الحساب.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل الوديعة: {exception.Message}";
+        }
+    }
+
     private async Task RegisterIncomingLoanChequeAsync()
     {
         try
@@ -1809,6 +1868,16 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private static string GetDepositStatusLabel(OfficeDepositStatus status) =>
+        status switch
+        {
+            OfficeDepositStatus.PendingTaxVerification => "بانتظار التحقق الجبائي",
+            OfficeDepositStatus.TaxVerified => "تم التحقق",
+            OfficeDepositStatus.Settled => "تمت التسوية",
+            OfficeDepositStatus.Cancelled => "ملغى",
+            _ => "غير معروف"
+        };
+
     private static string GetIncomingChequeStatusLabel(IncomingLoanChequeStatus status) =>
         status switch
         {
@@ -1896,6 +1965,7 @@ public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string D
 public sealed record SdcAllocationHoldRow(Guid Id, string SourceReference, string AmountText, string ReleasedAmountText, string RemainingAmountText, string Reason, string CreatedOnText, string StatusLabel);
 public sealed record IncomingLoanChequeRow(Guid Id, string ChequeNumber, string BankName, string ChequeDateText, string ApprovedAmountText, string ReleasedAmountText, string ChequeAmountText, string BorrowerName, string OfficeFileReference, string PromoterName, string LoanReference, string ProjectReference, string PropertyUnitReference, string StatusLabel);
 public sealed record IncomingLoanChequeEventRow(int Sequence, string EventTypeLabel, string OccurredAtText, string Reference, string Notes, string SdcLedgerEntryIdText);
+public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Reference, string AmountText, string OfficeFileReference, string DepositorName, string RightsHolderName, string BeneficiaryName, string StatusLabel);
 public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string IncomingChequeNumber, string Reference)
 {
     public string DisplayText => $"{OccurredOnText} | {AmountText} | {IncomingChequeNumber} | {Reference}";
