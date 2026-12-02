@@ -1,3 +1,5 @@
 namespace NotaryPro.Application.Abstractions;
 
-public interface IOpnLedgerRepository : ITreasuryLedgerRepository;
+public interface IOpnLedgerRepository : ITreasuryLedgerRepository
+{
+}
