@@ -73,9 +73,25 @@ public sealed class DepositSettlementTests
             await IssueAndDeliverAsync(settlementService, taxCheque.Id, "SYN-TAX-CHEQUE-001");
             await IssueAndDeliverAsync(settlementService, netCheque.Id, "SYN-NET-CHEQUE-001");
 
+            var issuedSnapshot = Assert.Single(await settlementService.ListAsync(CancellationToken));
+            Assert.Equal(
+                "SYN-TAX-CHEQUE-001",
+                issuedSnapshot.Cheques.Single(item => item.Cheque.ChequeType == DepositSettlementChequeType.Tax).CurrentChequeNumber);
+            Assert.Equal(
+                "SYN-NET-CHEQUE-001",
+                issuedSnapshot.Cheques.Single(item => item.Cheque.ChequeType == DepositSettlementChequeType.Net).CurrentChequeNumber);
+
             var sdc = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
             var wrongAmount = await RegisterAndPostDisbursementAsync(
                 sdc, 12501m, "SYN-SETTLEMENT-WRONG-AMOUNT");
+            var opn = new OpnLedgerService(new SqliteOpnLedgerRepository(database), clock);
+            var wrongAccount = await RegisterAndPostDisbursementAsync(
+                opn, 12500m, "SYN-SETTLEMENT-WRONG-ACCOUNT");
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                settlementService.RecordChequeEventAsync(
+                    taxCheque.Id, DepositSettlementChequeEventType.Cleared,
+                    clock.UtcNow, null, null, "SYN-TAX-CLEAR-WRONG-ACCOUNT",
+                    null, wrongAccount.Id, CancellationToken));
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 settlementService.RecordChequeEventAsync(
                     taxCheque.Id, DepositSettlementChequeEventType.Cleared,
@@ -243,6 +259,17 @@ public sealed class DepositSettlementTests
             LedgerDirection.Disbursement, Money.FromDinars(amount),
             new DateOnly(2026, 12, 2), reference, null, CancellationToken);
         return await sdc.PostAsync(entry.Id, reference + "-EVIDENCE", CancellationToken);
+    }
+
+    private static async Task<LedgerEntry> RegisterAndPostDisbursementAsync(
+        IOpnLedgerService opn,
+        decimal amount,
+        string reference)
+    {
+        var entry = await opn.RegisterPendingAsync(
+            LedgerDirection.Disbursement, Money.FromDinars(amount),
+            new DateOnly(2026, 12, 2), reference, null, CancellationToken);
+        return await opn.PostAsync(entry.Id, reference + "-EVIDENCE", CancellationToken);
     }
 
     private static string NewDatabasePath() =>
