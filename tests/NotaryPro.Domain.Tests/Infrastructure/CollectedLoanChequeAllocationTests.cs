@@ -75,7 +75,7 @@ public sealed class CollectedLoanChequeAllocationTests
 
             await clientSubledger.AllocateReceiptAsync(
                 borrower.Id, sdcReceipt.Id, Money.FromDinars(200000m),
-                new DateOnly(2026, 12, 2), "SYN-ALLOC-PART-200", "Second partial allocation",
+                new DateOnly(2026, 12, 3), "SYN-ALLOC-PART-200", "Second partial allocation",
                 CancellationToken, officeFile.Id, promoter.Id, null,
                 "SYN-PROJECT-ALLOC-01", "SYN-UNIT-ALLOC-01");
 
