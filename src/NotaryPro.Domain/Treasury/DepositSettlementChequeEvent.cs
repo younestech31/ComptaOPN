@@ -75,9 +75,9 @@ public sealed class DepositSettlementChequeEvent
         if (eventType == DepositSettlementChequeEventType.Cleared
             && (treasuryLedgerEntryId is null || treasuryLedgerEntryId == Guid.Empty || evidence is null))
             throw new ArgumentException("Clearing a cheque requires the posted treasury ledger entry and its evidence reference.");
-        if (eventType is DepositSettlementChequeEventType.Returned
+        if ((eventType is DepositSettlementChequeEventType.Returned
             or DepositSettlementChequeEventType.Rejected
-            or DepositSettlementChequeEventType.Cancelled && reason is null)
+            or DepositSettlementChequeEventType.Cancelled) && reason is null)
             throw new ArgumentException("A reason is required for returned, rejected, or cancelled cheques.");
         if (eventType != DepositSettlementChequeEventType.Cleared && treasuryLedgerEntryId is not null)
             throw new ArgumentException("Only a cleared cheque may reference a treasury ledger entry.");
