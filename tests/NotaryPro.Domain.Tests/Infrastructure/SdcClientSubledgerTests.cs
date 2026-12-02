@@ -1,6 +1,7 @@
 using NotaryPro.Application.Abstractions;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Domain.Parties;
+using NotaryPro.Domain.Files;
 using NotaryPro.Domain.Treasury;
 using NotaryPro.Domain.ValueObjects;
 using NotaryPro.Infrastructure.Persistence;
