@@ -296,6 +296,39 @@ public sealed class SqliteRepositoriesIntegrationTests
                 previousDatabaseHash,
                 Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(destinationPath))));
 
+            // A different key on the existing destination must never cause replacement.
+            var differentKeyDestinationPath = Path.Combine(directory, "different-key-destination.db");
+            using (var differentKeyDatabase = new SqliteOfficeDatabase(
+                       differentKeyDestinationPath, "Different-Synthetic-Existing-Key-2026"))
+            {
+                await differentKeyDatabase.InitializeAsync(CancellationToken);
+                var differentKeyFiles = new SqliteOfficeFileRepository(differentKeyDatabase);
+                await differentKeyFiles.AddAsync(
+                    OfficeFile.Create("SYN-RESTORE-DIFF-KEY", "Different key record", date, now),
+                    CancellationToken);
+            }
+
+            var differentKeyHashBefore = Convert.ToHexString(
+                SHA256.HashData(File.ReadAllBytes(differentKeyDestinationPath)));
+            await Assert.ThrowsAsync<SqliteException>(() =>
+                SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
+                    backupPath, differentKeyDestinationPath, key, CancellationToken));
+            Assert.Equal(
+                differentKeyHashBefore,
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(differentKeyDestinationPath))));
+
+            // A stale WAL/SHM must be preserved and cause a fail-closed refusal.
+            var staleWalPath = destinationPath + "-wal";
+            await File.WriteAllTextAsync(staleWalPath, "synthetic stale WAL guard test", CancellationToken);
+            await Assert.ThrowsAsync<IOException>(() =>
+                SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
+                    backupPath, destinationPath, key, CancellationToken));
+            Assert.True(File.Exists(staleWalPath));
+            Assert.Equal(
+                previousDatabaseHash,
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(destinationPath))));
+            File.Delete(staleWalPath);
+
             var restore = await SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
                 backupPath, destinationPath, key, CancellationToken);
 
