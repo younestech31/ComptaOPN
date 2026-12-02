@@ -873,6 +873,7 @@ public sealed class OfficeDepositRecord
     public Guid OfficeFileId { get; set; }
     public OfficeFileRecord? OfficeFile { get; set; }
     public TaxVerificationRecord? TaxVerification { get; set; }
+    public DepositSettlementRecord? Settlement { get; set; }
     public Guid DepositorPartyId { get; set; }
     public PartyRecord? DepositorParty { get; set; }
     public Guid RightsHolderPartyId { get; set; }
