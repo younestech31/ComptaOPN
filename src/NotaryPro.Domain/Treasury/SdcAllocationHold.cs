@@ -66,26 +66,11 @@ public sealed class SdcAllocationHold
     {
         if (id == Guid.Empty || treasuryAccountId == Guid.Empty || sourceLedgerEntryId == Guid.Empty)
             throw new ArgumentException("Valid hold, account, and source identifiers are required.");
-        var validated = Create(
-            treasuryAccountId,
-            LedgerEntry.Rehydrate(
-                sourceLedgerEntryId,
-                treasuryAccountId,
-                LedgerDirection.Receipt,
-                amount,
-                DateOnly.FromDateTime(createdAtUtc.UtcDateTime),
-                createdAtUtc,
-                null,
-                null,
-                LedgerEntryStatus.Posted,
-                "rehydrated-hold-source",
-                createdAtUtc),
-            amount,
-            reason,
-            createdAtUtc);
+        if (amount <= Money.Zero || createdAtUtc == DateTimeOffset.MinValue)
+            throw new ArgumentException("A positive amount and valid hold timestamp are required.");
         return new SdcAllocationHold(
-            id, treasuryAccountId, sourceLedgerEntryId, validated.Amount,
-            validated.Reason, validated.CreatedAtUtc);
+            id, treasuryAccountId, sourceLedgerEntryId, amount,
+            NormalizeRequired(reason, nameof(reason), 300), createdAtUtc.ToUniversalTime());
     }
 
     private static string NormalizeRequired(string? value, string parameterName, int maxLength)
