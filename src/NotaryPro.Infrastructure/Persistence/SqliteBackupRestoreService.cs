@@ -71,47 +71,32 @@ public static class SqliteBackupRestoreService
                 throw new InvalidDataException("The backup source changed during restore; the operation was aborted.");
 
             var stagingHash = await ComputeSha256Async(temporaryPath, cancellationToken).ConfigureAwait(false);
-            var hadPreviousDatabase = File.Exists(fullDestinationPath);
-
-            if (hadPreviousDatabase)
+            if (File.Exists(fullDestinationPath))
             {
                 EnsureNoSidecars(fullDestinationPath, "existing destination database");
 
                 using (SqlCipherRuntimeGuard.OpenExistingEncryptedDatabaseReadOnly(
                            fullDestinationPath, passphrase))
                 {
-                    // Authentication and header validation are required before moving the current database.
+                    // Authenticate and validate the previous database before replacing it.
                 }
 
                 EnsureDatabaseFileIsUnlocked(fullDestinationPath);
                 previousDatabasePath = GetUniquePreviousPath(fullDestinationPath);
-                File.Move(fullDestinationPath, previousDatabasePath);
-            }
 
-            try
+                // Source and destination are deliberately in the same directory/volume.
+                // File.Replace swaps the staged database and preserves the old file in one filesystem operation.
+                File.Replace(
+                    temporaryPath,
+                    fullDestinationPath,
+                    previousDatabasePath,
+                    ignoreMetadataErrors: false);
+                temporaryPath = null;
+            }
+            else
             {
                 File.Move(temporaryPath, fullDestinationPath);
-            }
-            catch (Exception restoreException)
-            {
-                if (previousDatabasePath is not null && File.Exists(previousDatabasePath)
-                    && !File.Exists(fullDestinationPath))
-                {
-                    try
-                    {
-                        File.Move(previousDatabasePath, fullDestinationPath);
-                        previousDatabasePath = null;
-                    }
-                    catch (Exception rollbackException)
-                    {
-                        throw new AggregateException(
-                            "Restore failed and the previous database could not be moved back. The preserved previous database path is included.",
-                            restoreException,
-                            rollbackException);
-                    }
-                }
-
-                throw;
+                temporaryPath = null;
             }
 
             var restoredInfo = new FileInfo(fullDestinationPath);
