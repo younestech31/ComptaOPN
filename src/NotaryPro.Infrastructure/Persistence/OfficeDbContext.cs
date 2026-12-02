@@ -24,6 +24,8 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<SdcClientLedgerContextRecord> SdcClientLedgerContexts => Set<SdcClientLedgerContextRecord>();
     public DbSet<SdcAllocationHoldRecord> SdcAllocationHolds => Set<SdcAllocationHoldRecord>();
     public DbSet<SdcAllocationHoldReleaseRecord> SdcAllocationHoldReleases => Set<SdcAllocationHoldReleaseRecord>();
+    public DbSet<IncomingLoanChequeRecord> IncomingLoanCheques => Set<IncomingLoanChequeRecord>();
+    public DbSet<IncomingLoanChequeEventRecord> IncomingLoanChequeEvents => Set<IncomingLoanChequeEventRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -341,6 +343,83 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasForeignKey(context => context.RightsHolderPartyId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<IncomingLoanChequeRecord>(entity =>
+        {
+            entity.ToTable("incoming_loan_cheques", table =>
+            {
+                table.HasCheckConstraint("CK_incoming_loan_cheques_amounts", "approved_loan_amount_centimes > 0 AND released_loan_amount_centimes > 0 AND cheque_amount_centimes > 0 AND released_loan_amount_centimes <= approved_loan_amount_centimes AND cheque_amount_centimes <= released_loan_amount_centimes");
+                table.HasCheckConstraint("CK_incoming_loan_cheques_cheque_number", "length(trim(cheque_number)) > 0");
+                table.HasCheckConstraint("CK_incoming_loan_cheques_loan_reference", "length(trim(loan_reference)) > 0");
+            });
+            entity.HasKey(cheque => cheque.Id);
+            entity.Property(cheque => cheque.Id).HasColumnName("id");
+            entity.Property(cheque => cheque.BankPartyId).HasColumnName("bank_party_id").IsRequired();
+            entity.Property(cheque => cheque.ChequeNumber).HasColumnName("cheque_number")
+                .HasMaxLength(40).UseCollation("NOCASE").IsRequired();
+            entity.Property(cheque => cheque.ChequeDate).HasColumnName("cheque_date")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(cheque => cheque.ApprovedLoanAmountCentimes).HasColumnName("approved_loan_amount_centimes").IsRequired();
+            entity.Property(cheque => cheque.ReleasedLoanAmountCentimes).HasColumnName("released_loan_amount_centimes").IsRequired();
+            entity.Property(cheque => cheque.ChequeAmountCentimes).HasColumnName("cheque_amount_centimes").IsRequired();
+            entity.Property(cheque => cheque.BorrowerPartyId).HasColumnName("borrower_party_id").IsRequired();
+            entity.Property(cheque => cheque.OfficeFileId).HasColumnName("office_file_id").IsRequired();
+            entity.Property(cheque => cheque.PromoterPartyId).HasColumnName("promoter_party_id");
+            entity.Property(cheque => cheque.LoanReference).HasColumnName("loan_reference").HasMaxLength(80).IsRequired();
+            entity.Property(cheque => cheque.ProjectReference).HasColumnName("project_reference").HasMaxLength(80);
+            entity.Property(cheque => cheque.PropertyUnitReference).HasColumnName("property_unit_reference").HasMaxLength(80);
+            entity.Property(cheque => cheque.ReceivedAtUtcUnixMs).HasColumnName("received_at_utc_unix_ms").IsRequired();
+            entity.HasOne(cheque => cheque.BankParty).WithMany()
+                .HasForeignKey(cheque => cheque.BankPartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(cheque => cheque.BorrowerParty).WithMany()
+                .HasForeignKey(cheque => cheque.BorrowerPartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(cheque => cheque.PromoterParty).WithMany()
+                .HasForeignKey(cheque => cheque.PromoterPartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(cheque => cheque.OfficeFile).WithMany()
+                .HasForeignKey(cheque => cheque.OfficeFileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasMany(cheque => cheque.Events).WithOne(item => item.Cheque)
+                .HasForeignKey(item => item.ChequeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(cheque => new { cheque.BankPartyId, cheque.ChequeNumber })
+                .IsUnique().HasDatabaseName("UX_incoming_loan_cheques_bank_number");
+            entity.HasIndex(cheque => cheque.OfficeFileId)
+                .HasDatabaseName("IX_incoming_loan_cheques_office_file");
+        });
+
+        modelBuilder.Entity<IncomingLoanChequeEventRecord>(entity =>
+        {
+            entity.ToTable("incoming_loan_cheque_events", table =>
+            {
+                table.HasCheckConstraint("CK_incoming_loan_cheque_events_sequence", "sequence > 0");
+                table.HasCheckConstraint("CK_incoming_loan_cheque_events_shape",
+                    "(event_type = 'Collected' AND sdc_ledger_entry_id IS NOT NULL AND treasury_account_id IS NOT NULL) OR " +
+                    "(event_type <> 'Collected' AND sdc_ledger_entry_id IS NULL AND treasury_account_id IS NULL)");
+            });
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).HasColumnName("id");
+            entity.Property(item => item.ChequeId).HasColumnName("cheque_id").IsRequired();
+            entity.Property(item => item.Sequence).HasColumnName("sequence").IsRequired();
+            entity.Property(item => item.EventType).HasColumnName("event_type")
+                .HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(item => item.OccurredAtUtcUnixMs).HasColumnName("occurred_at_utc_unix_ms").IsRequired();
+            entity.Property(item => item.RecordedAtUtcUnixMs).HasColumnName("recorded_at_utc_unix_ms").IsRequired();
+            entity.Property(item => item.Reference).HasColumnName("reference").HasMaxLength(120);
+            entity.Property(item => item.Notes).HasColumnName("notes").HasMaxLength(300);
+            entity.Property(item => item.SdcLedgerEntryId).HasColumnName("sdc_ledger_entry_id");
+            entity.Property(item => item.TreasuryAccountId).HasColumnName("treasury_account_id");
+            entity.HasOne(item => item.Cheque).WithMany(cheque => cheque.Events)
+                .HasForeignKey(item => item.ChequeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.SdcLedgerEntry).WithMany()
+                .HasForeignKey(item => new { item.SdcLedgerEntryId, item.TreasuryAccountId })
+                .HasPrincipalKey(source => new { source.Id, source.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.ChequeId, item.Sequence })
+                .IsUnique().HasDatabaseName("UX_incoming_loan_cheque_events_sequence");
+            entity.HasIndex(item => item.SdcLedgerEntryId)
+                .IsUnique().HasDatabaseName("UX_incoming_loan_cheque_events_sdc_entry");
+        });
+
         modelBuilder.Entity<SdcAllocationHoldRecord>(entity =>
         {
             entity.ToTable("sdc_allocation_holds", table =>
@@ -567,4 +646,44 @@ public sealed class SdcAllocationHoldReleaseRecord
     public long AmountCentimes { get; set; }
     public string Reason { get; set; } = string.Empty;
     public long ReleasedAtUtcUnixMs { get; set; }
+}
+
+
+public sealed class IncomingLoanChequeRecord
+{
+    public Guid Id { get; set; }
+    public Guid BankPartyId { get; set; }
+    public PartyRecord? BankParty { get; set; }
+    public string ChequeNumber { get; set; } = string.Empty;
+    public DateOnly ChequeDate { get; set; }
+    public long ApprovedLoanAmountCentimes { get; set; }
+    public long ReleasedLoanAmountCentimes { get; set; }
+    public long ChequeAmountCentimes { get; set; }
+    public Guid BorrowerPartyId { get; set; }
+    public PartyRecord? BorrowerParty { get; set; }
+    public Guid OfficeFileId { get; set; }
+    public OfficeFileRecord? OfficeFile { get; set; }
+    public Guid? PromoterPartyId { get; set; }
+    public PartyRecord? PromoterParty { get; set; }
+    public string LoanReference { get; set; } = string.Empty;
+    public string? ProjectReference { get; set; }
+    public string? PropertyUnitReference { get; set; }
+    public long ReceivedAtUtcUnixMs { get; set; }
+    public ICollection<IncomingLoanChequeEventRecord> Events { get; set; } = new List<IncomingLoanChequeEventRecord>();
+}
+
+public sealed class IncomingLoanChequeEventRecord
+{
+    public Guid Id { get; set; }
+    public Guid ChequeId { get; set; }
+    public IncomingLoanChequeRecord? Cheque { get; set; }
+    public int Sequence { get; set; }
+    public IncomingLoanChequeEventType EventType { get; set; }
+    public long OccurredAtUtcUnixMs { get; set; }
+    public long RecordedAtUtcUnixMs { get; set; }
+    public string? Reference { get; set; }
+    public string? Notes { get; set; }
+    public Guid? SdcLedgerEntryId { get; set; }
+    public Guid? TreasuryAccountId { get; set; }
+    public LedgerEntryRecord? SdcLedgerEntry { get; set; }
 }
