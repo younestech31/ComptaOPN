@@ -283,7 +283,10 @@
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredOnText}" Width="85" />
                                         <DataGridTextColumn Header="الاتجاه" Binding="{Binding DirectionLabel}" Width="65" />
-                                        <DataGridTextColumn Header="المبلغ" Binding="{Binding AmountText}" Width="105" />
+                                        <DataGridTextColumn Header="المبلغ" Binding="{Binding AmountText}" Width="95" />
+                                        <DataGridTextColumn Header="موزع" Binding="{Binding DistributedAmountText}" Width="85" />
+                                        <DataGridTextColumn Header="محجوز" Binding="{Binding HeldAmountText}" Width="85" />
+                                        <DataGridTextColumn Header="متاح" Binding="{Binding AvailableAmountText}" Width="85" />
                                         <DataGridTextColumn Header="المرجع" Binding="{Binding Reference}" Width="*" />
                                         <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="70" />
                                     </DataGrid.Columns>
@@ -324,6 +327,37 @@
                                     </Grid.ColumnDefinitions>
                                     <Button Grid.Column="0" Content="تخصيص مقبوض للزبون" Command="{Binding AllocateClientReceiptCommand}" Margin="0,0,4,0" />
                                     <Button Grid.Column="1" Content="تسجيل دفع للزبون" Command="{Binding RecordClientPaymentCommand}" Margin="4,0,0,0" />
+                                </Grid>
+                                <TextBlock Text="حجز مبلغ غير مسند" FontWeight="Bold" Margin="0,10,0,4" />
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="2*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding HoldAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="مبلغ الحجز" Margin="0,0,4,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding HoldReason, UpdateSourceTrigger=PropertyChanged}" ToolTip="سبب التعليق الإلزامي" Margin="4,0" />
+                                    <Button Grid.Column="2" Content="حجز المبلغ" Command="{Binding HoldSelectedSdcReceiptCommand}" Margin="4,0,0,0" />
+                                </Grid>
+                                <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding SdcAllocationHoldRows}" SelectedValuePath="Id" SelectedValue="{Binding SelectedHoldId, Mode=TwoWay}" MinHeight="95" MaxHeight="140">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="مرجع المصدر" Binding="{Binding SourceReference}" Width="*" />
+                                        <DataGridTextColumn Header="المحجوز" Binding="{Binding AmountText}" Width="85" />
+                                        <DataGridTextColumn Header="مفرج" Binding="{Binding ReleasedAmountText}" Width="85" />
+                                        <DataGridTextColumn Header="متبقٍ" Binding="{Binding RemainingAmountText}" Width="85" />
+                                        <DataGridTextColumn Header="السبب" Binding="{Binding Reason}" Width="*" />
+                                        <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="85" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <Grid Margin="0,5,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="2*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding ReleaseAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="مبلغ الإفراج الجزئي" Margin="0,0,4,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding ReleaseReason, UpdateSourceTrigger=PropertyChanged}" ToolTip="سبب الإفراج الإلزامي" Margin="4,0" />
+                                    <Button Grid.Column="2" Content="إفراج عن المبلغ" Command="{Binding ReleaseSelectedSdcHoldCommand}" Margin="4,0,0,0" />
                                 </Grid>
                                 <TextBlock Text="الدفتر الزمني للزبون المحدد" FontWeight="Bold" Margin="0,10,0,4" />
                                 <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding SdcClientLedgerRows}" SelectedValuePath="Id" SelectedValue="{Binding SelectedClientLedgerEntryId, Mode=TwoWay}" MinHeight="145" MaxHeight="205">

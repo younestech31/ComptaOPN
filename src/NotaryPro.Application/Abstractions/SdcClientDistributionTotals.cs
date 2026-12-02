@@ -6,6 +6,8 @@ public sealed record SdcClientDistributionTotals(
     Money PostedReceipts,
     Money DistributedReceipts,
     Money UnallocatedReceipts,
+    Money HeldReceipts,
+    Money AvailableUnallocatedReceipts,
     Money PostedDisbursements,
     Money DistributedDisbursements,
     Money UnallocatedDisbursements,

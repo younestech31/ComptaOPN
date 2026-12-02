@@ -71,6 +71,11 @@ public sealed class MainWindowViewModel : ObservableObject
     private DateTime? _clientCorrectionDate = DateTime.Today;
     private string _clientCorrectionReason = string.Empty;
     private string _clientLedgerSummaryText = "اختر زبوناً لعرض دفتره الفرعي.";
+    private string _holdAmountText = string.Empty;
+    private string _holdReason = string.Empty;
+    private Guid? _selectedHoldId;
+    private string _releaseAmountText = string.Empty;
+    private string _releaseReason = string.Empty;
     private Guid? _selectedClientOfficeFileId;
     private Guid? _selectedPromoterPartyId;
     private Guid? _selectedRightsHolderPartyId;
@@ -133,6 +138,8 @@ public sealed class MainWindowViewModel : ObservableObject
         AllocateClientReceiptCommand = new AsyncRelayCommand(AllocateClientReceiptAsync);
         RecordClientPaymentCommand = new AsyncRelayCommand(RecordClientPaymentAsync);
         CorrectClientLedgerEntryCommand = new AsyncRelayCommand(CorrectClientLedgerEntryAsync, CanCorrectClientLedgerEntry);
+        HoldSelectedSdcReceiptCommand = new AsyncRelayCommand(HoldSelectedSdcReceiptAsync);
+        ReleaseSelectedSdcHoldCommand = new AsyncRelayCommand(ReleaseSelectedSdcHoldAsync);
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
@@ -206,6 +213,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<SdcClientSourceRow> SdcClientSourceEntries { get; } = [];
     public ObservableCollection<SdcClientLedgerRow> SdcClientLedgerRows { get; } = [];
     public ObservableCollection<PartyFileRoleRow> PartyFileRoleRows { get; } = [];
+    public ObservableCollection<SdcAllocationHoldRow> SdcAllocationHoldRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -239,6 +247,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand CorrectClientLedgerEntryCommand { get; }
     public ICommand AddPartyFileRoleCommand { get; }
     public ICommand RefreshPartyFileRolesCommand { get; }
+    public ICommand HoldSelectedSdcReceiptCommand { get; }
+    public ICommand ReleaseSelectedSdcHoldCommand { get; }
 
     public string NewFileReference
     {
@@ -548,6 +558,12 @@ public sealed class MainWindowViewModel : ObservableObject
     public string ClientCorrectionAmountText { get => _clientCorrectionAmountText; set => SetProperty(ref _clientCorrectionAmountText, value); }
     public DateTime? ClientCorrectionDate { get => _clientCorrectionDate; set => SetProperty(ref _clientCorrectionDate, value); }
     public string ClientCorrectionReason { get => _clientCorrectionReason; set => SetProperty(ref _clientCorrectionReason, value); }
+
+    public string HoldAmountText { get => _holdAmountText; set => SetProperty(ref _holdAmountText, value); }
+    public string HoldReason { get => _holdReason; set => SetProperty(ref _holdReason, value); }
+    public Guid? SelectedHoldId { get => _selectedHoldId; set => SetProperty(ref _selectedHoldId, value); }
+    public string ReleaseAmountText { get => _releaseAmountText; set => SetProperty(ref _releaseAmountText, value); }
+    public string ReleaseReason { get => _releaseReason; set => SetProperty(ref _releaseReason, value); }
 
     public string ClientLedgerSummaryText
     {
@@ -1039,6 +1055,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var totals = await _clientSubledger.GetDistributionTotalsAsync();
         ClientLedgerSummaryText =
             $"مقبوض SDC المرحّل: {totals.PostedReceipts.ToDinars():N2} دج | موزع: {totals.DistributedReceipts.ToDinars():N2} دج | غير موزع: {totals.UnallocatedReceipts.ToDinars():N2} دج\n" +
+            $"من غير الموزع: محجوز {totals.HeldReceipts.ToDinars():N2} دج | متاح للتخصيص {totals.AvailableUnallocatedReceipts.ToDinars():N2} دج\n" +
             $"مدفوع SDC المرحّل: {totals.PostedDisbursements.ToDinars():N2} دج | موزع: {totals.DistributedDisbursements.ToDinars():N2} دج | غير موزع: {totals.UnallocatedDisbursements.ToDinars():N2} دج\n" +
             $"مجموع أرصدة دفاتر الزبائن: {totals.TotalClientBalances.ToDinars():N2} دج";
 
@@ -1106,7 +1123,8 @@ public sealed class MainWindowViewModel : ObservableObject
         var sdcEntries = await _sdcLedger.ListRecentAsync(30);
         var sdcBalance = await _sdcLedger.GetPostedBalanceAsync();
         var clientParties = await _clientSubledger.ListClientsAsync();
-        var postedClientSources = await _clientSubledger.ListPostedSdcLedgerEntriesAsync();
+        var sourceAvailability = await _clientSubledger.ListSdcSourceAvailabilityAsync();
+        var allocationHolds = await _clientSubledger.ListAllocationHoldsAsync();
         var partyFileRoles = await _partyFileRoleService.ListAllAsync();
 
         Files.Clear();
@@ -1198,16 +1216,37 @@ public sealed class MainWindowViewModel : ObservableObject
             SelectedClientId = SdcClients.FirstOrDefault()?.Id;
 
         SdcClientSourceEntries.Clear();
-        foreach (var source in postedClientSources)
+        foreach (var availability in sourceAvailability)
         {
+            var source = availability.Source;
             SdcClientSourceEntries.Add(new SdcClientSourceRow(
                 source.Id,
                 source.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
                 source.Direction == LedgerDirection.Receipt ? "قبض" : "دفع",
                 source.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                availability.DistributedAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                availability.HeldAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                availability.AvailableAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 source.Reference ?? "—",
                 "مرحّل"));
         }
+
+        SdcAllocationHoldRows.Clear();
+        foreach (var hold in allocationHolds)
+        {
+            var sourceReference = sourceAvailability.FirstOrDefault(item => item.Source.Id == hold.Hold.SourceLedgerEntryId)?.Source.Reference ?? "مصدر غير موجود";
+            SdcAllocationHoldRows.Add(new SdcAllocationHoldRow(
+                hold.Hold.Id,
+                sourceReference,
+                hold.Hold.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                hold.ReleasedAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                hold.RemainingAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                hold.Hold.Reason,
+                hold.Hold.CreatedAtUtc.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                hold.RemainingAmount > Money.Zero ? "معلق" : "مفرج عنه"));
+        }
+        if (SelectedHoldId is null || SdcAllocationHoldRows.All(item => item.Id != SelectedHoldId || item.StatusLabel != "معلق"))
+            SelectedHoldId = SdcAllocationHoldRows.FirstOrDefault(item => item.StatusLabel == "معلق")?.Id;
         if (SelectedClientSourceLedgerEntryId is null
             || SdcClientSourceEntries.All(entry => entry.Id != SelectedClientSourceLedgerEntryId))
             SelectedClientSourceLedgerEntryId = SdcClientSourceEntries.FirstOrDefault()?.Id;
@@ -1471,6 +1510,56 @@ public sealed class MainWindowViewModel : ObservableObject
             _ => "غير محدد"
         };
 
+    private async Task HoldSelectedSdcReceiptAsync()
+    {
+        try
+        {
+            if (SelectedClientSourceLedgerEntryId is not Guid sourceId
+                || !MoneyInputParser.TryParsePositiveDinars(HoldAmountText, out var amount)
+                || string.IsNullOrWhiteSpace(HoldReason))
+            {
+                StatusMessage = "اختر حركة قبض SDC مرحلة، وأدخل مبلغ الحجز وسببه.";
+                return;
+            }
+
+            await _clientSubledger.HoldReceiptAsync(
+                sourceId, Money.FromDinars(amount), HoldReason);
+            HoldAmountText = string.Empty;
+            HoldReason = string.Empty;
+            await RefreshAsync();
+            StatusMessage = "تم حجز المبلغ بسبب موثق؛ لن يكون متاحاً للتخصيص حتى الإفراج عنه.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر حجز المبلغ: {exception.Message}";
+        }
+    }
+
+    private async Task ReleaseSelectedSdcHoldAsync()
+    {
+        try
+        {
+            if (SelectedHoldId is not Guid holdId
+                || !MoneyInputParser.TryParsePositiveDinars(ReleaseAmountText, out var amount)
+                || string.IsNullOrWhiteSpace(ReleaseReason))
+            {
+                StatusMessage = "اختر الحجز، وأدخل مبلغ الإفراج وسببه.";
+                return;
+            }
+
+            await _clientSubledger.ReleaseHoldAsync(
+                holdId, Money.FromDinars(amount), ReleaseReason);
+            ReleaseAmountText = string.Empty;
+            ReleaseReason = string.Empty;
+            await RefreshAsync();
+            StatusMessage = "سُجل الإفراج كحدث مستقل؛ أصبح الجزء المفرج عنه متاحاً للتخصيص.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر الإفراج عن المبلغ: {exception.Message}";
+        }
+    }
+
     private async Task AddPartyFileRoleAsync()
     {
         try
@@ -1528,6 +1617,7 @@ public sealed record TreasuryStatementRow(Guid Id, string Reference, string Peri
 public sealed record TreasuryStatementLineRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string MatchStatusLabel);
 public sealed record TreasuryMatchCandidateRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference);
 public sealed record SdcClientRow(Guid Id, string DisplayName, string PartyTypeLabel);
-public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string Reference, string StatusLabel);
+public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string DirectionLabel, string AmountText, string DistributedAmountText, string HeldAmountText, string AvailableAmountText, string Reference, string StatusLabel);
+public sealed record SdcAllocationHoldRow(Guid Id, string SourceReference, string AmountText, string ReleasedAmountText, string RemainingAmountText, string Reason, string CreatedOnText, string StatusLabel);
 public sealed record SdcClientLedgerRow(Guid Id, string OccurredOnText, string EntryTypeLabel, string DirectionLabel, string AmountText, string RunningBalanceText, string Reference, string Notes, string SourceLedgerEntryIdText, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string PromoterName, string RightsHolderName);
 public sealed record PartyFileRoleRow(Guid Id, string PartyName, string OfficeFileReference, string RoleLabel, string CreatedOnText);

@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 6;
+    internal const int CurrentSchemaVersion = 7;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -554,6 +554,42 @@ internal static class SqliteSchemaMigrator
                 """
                 CREATE INDEX IF NOT EXISTS IX_sdc_client_ledger_contexts_file
                     ON sdc_client_ledger_contexts(office_file_id);
+                """
+            ]),
+        new(
+            7,
+            "20261202_0006_sdc_allocation_holds",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS sdc_allocation_holds (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    treasury_account_id TEXT NOT NULL,
+                    source_ledger_entry_id TEXT NOT NULL,
+                    amount_centimes INTEGER NOT NULL CHECK (amount_centimes > 0),
+                    reason TEXT NOT NULL CHECK (length(trim(reason)) > 0),
+                    created_at_utc_unix_ms INTEGER NOT NULL CHECK (created_at_utc_unix_ms > 0),
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (source_ledger_entry_id, treasury_account_id)
+                        REFERENCES ledger_entries(id, treasury_account_id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_sdc_allocation_holds_source
+                    ON sdc_allocation_holds(source_ledger_entry_id);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS sdc_allocation_hold_releases (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    hold_id TEXT NOT NULL,
+                    amount_centimes INTEGER NOT NULL CHECK (amount_centimes > 0),
+                    reason TEXT NOT NULL CHECK (length(trim(reason)) > 0),
+                    released_at_utc_unix_ms INTEGER NOT NULL CHECK (released_at_utc_unix_ms > 0),
+                    FOREIGN KEY (hold_id) REFERENCES sdc_allocation_holds(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_sdc_allocation_hold_releases_hold
+                    ON sdc_allocation_hold_releases(hold_id, released_at_utc_unix_ms);
                 """
             ])
     ];
