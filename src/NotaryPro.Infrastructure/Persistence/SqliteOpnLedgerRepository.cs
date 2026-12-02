@@ -113,20 +113,19 @@ public sealed class SqliteOpnLedgerRepository(SqliteOfficeDatabase database) : I
             return Money.FromCentimes(signedCentimes);
         }, cancellationToken);
 
-    private static Task<Guid> GetOpnAccountIdAsync(
+    private static async Task<Guid> GetOpnAccountIdAsync(
         OfficeDbContext context,
-        CancellationToken cancellationToken) =>
-        context.TreasuryAccounts.AsNoTracking()
+        CancellationToken cancellationToken)
+    {
+        var accountId = await context.TreasuryAccounts.AsNoTracking()
             .Where(item => item.Code == TreasuryAccountCode.OPN && item.IsActive)
             .Select(item => item.Id)
-            .SingleOrDefaultAsync(cancellationToken)
-            .ContinueWith(
-                task => task.Result == Guid.Empty
-                    ? throw new InvalidOperationException("The OPN treasury account is missing or inactive.")
-                    : task.Result,
-                cancellationToken,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return accountId == Guid.Empty
+            ? throw new InvalidOperationException("The OPN treasury account is missing or inactive.")
+            : accountId;
+    }
 
     private static LedgerEntryRecord ToRecord(LedgerEntry entry) => new()
     {
