@@ -60,7 +60,7 @@ public partial class App : System.Windows.Application
                     await _database.InitializeAsync();
                     opened = true;
                 }
-                catch (Exception exception) when (!isNewDatabase && failedAttempts < 2)
+                catch (Exception) when (!isNewDatabase && failedAttempts < 2)
                 {
                     failedAttempts++;
                     _database.Dispose();
