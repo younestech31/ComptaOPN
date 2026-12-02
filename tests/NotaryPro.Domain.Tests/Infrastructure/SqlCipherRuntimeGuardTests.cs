@@ -100,17 +100,9 @@ public sealed class SqlCipherRuntimeGuardTests
         var databasePath = NewDatabasePath();
         try
         {
-            using (var plainConnection = new SqliteConnection(
-                new SqliteConnectionStringBuilder
-                {
-                    DataSource = databasePath,
-                    Mode = SqliteOpenMode.ReadWriteCreate,
-                    Pooling = false
-                }.ToString()))
-            {
-                plainConnection.Open();
-                Execute(plainConnection, "CREATE TABLE plaintext_sample (id INTEGER PRIMARY KEY);");
-            }
+            Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+            var plaintextHeader = Encoding.ASCII.GetBytes("SQLite format 3\\0");
+            File.WriteAllBytes(databasePath, plaintextHeader.Concat(new byte[64]).ToArray());
 
             var before = SHA256.HashData(File.ReadAllBytes(databasePath));
             Assert.Throws<InvalidDataException>(() =>
