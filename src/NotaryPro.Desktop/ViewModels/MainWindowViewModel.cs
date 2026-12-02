@@ -238,6 +238,11 @@ public sealed class MainWindowViewModel : ObservableObject
         private set => SetProperty(ref _openFiles, value);
     }
 
+    public void ReportBackupStatus(string message)
+    {
+        StatusMessage = message;
+    }
+
     public int TotalMovements
     {
         get => _totalMovements;
