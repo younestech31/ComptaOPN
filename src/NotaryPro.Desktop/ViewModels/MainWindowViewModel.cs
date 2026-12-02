@@ -8,6 +8,7 @@ using NotaryPro.Application.Workspace.Requests;
 using NotaryPro.Domain.Files;
 using NotaryPro.Domain.Parties;
 using NotaryPro.Domain.Treasury;
+using NotaryPro.Domain.ValueObjects;
 
 namespace NotaryPro.Desktop.ViewModels;
 
@@ -350,7 +351,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
             var entry = await _opnLedger.RegisterPendingAsync(
                 SelectedOpnDirection,
-                amount,
+                Money.FromDinars(amount),
                 DateOnly.FromDateTime(OpnDate.Value),
                 OpnReference,
                 OpnNotes);
