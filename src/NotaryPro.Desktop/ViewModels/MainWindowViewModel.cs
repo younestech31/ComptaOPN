@@ -1792,6 +1792,40 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private async Task RegisterTaxVerificationAsync()
+    {
+        try
+        {
+            if (SelectedTaxVerificationDepositId is not Guid depositId
+                || SelectedTaxOfficePartyId is not Guid taxOfficePartyId
+                || TaxDocumentDate is null
+                || !MoneyInputParser.TryParseNonNegativeDinars(DocumentedTaxDebtAmountText, out var documentedDebt))
+            {
+                StatusMessage = "اختر الوديعة والقباضة، وأدخل مرجع الوثيقة وتاريخها ومبلغ الدين (يسمح بالصفر).";
+                return;
+            }
+
+            await _taxVerificationService.RegisterAsync(
+                depositId,
+                TaxDocumentReference,
+                DateOnly.FromDateTime(TaxDocumentDate.Value),
+                taxOfficePartyId,
+                Money.FromDinars(documentedDebt),
+                TaxVerificationNotes);
+            TaxDocumentReference = string.Empty;
+            DocumentedTaxDebtAmountText = string.Empty;
+            TaxVerificationNotes = string.Empty;
+            await RefreshAsync();
+            StatusMessage = documentedDebt == 0m
+                ? "سُجلت وثيقة التحقق بمبلغ دين صفر كما ورد فيها؛ لا يُنشأ شيك ضريبي صفري."
+                : "سُجل مبلغ الدين كما ورد في الوثيقة، دون أي حساب ضريبي آلي.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل وثيقة التحقق الجبائي: {exception.Message}";
+        }
+    }
+
     private async Task RegisterOfficeDepositAsync()
     {
         try
