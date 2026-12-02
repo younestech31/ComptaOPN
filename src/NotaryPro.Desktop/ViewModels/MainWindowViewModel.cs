@@ -1001,7 +1001,10 @@ public sealed class MainWindowViewModel : ObservableObject
     }
 
     private bool CanMatchTreasuryStatementLine() =>
-        SelectedStatementLineId is not null && SelectedReconciliationLedgerEntryId is not null;
+        SelectedStatementLineId is Guid lineId
+        && TreasuryStatementLines.Any(line =>
+            line.Id == lineId && line.MatchStatusLabel == "غير مطابق")
+        && SelectedReconciliationLedgerEntryId is not null;
 
     private async Task MatchTreasuryStatementLineAsync()
     {
@@ -1077,7 +1080,8 @@ public sealed class MainWindowViewModel : ObservableObject
         }
 
         if (SelectedStatementLineId is null
-            || TreasuryStatementLines.All(line => line.Id != SelectedStatementLineId))
+            || TreasuryStatementLines.All(line =>
+                line.Id != SelectedStatementLineId || line.MatchStatusLabel != "غير مطابق"))
             SelectedStatementLineId = summary.UnmatchedStatementLines.FirstOrDefault()?.Id;
         if (SelectedReconciliationLedgerEntryId is null
             || TreasuryMatchCandidates.All(entry => entry.Id != SelectedReconciliationLedgerEntryId))
