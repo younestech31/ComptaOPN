@@ -45,6 +45,16 @@ public sealed class SqliteIncomingLoanChequeRepository(
 
             context.IncomingLoanCheques.Add(ToRecord(cheque));
             context.IncomingLoanChequeEvents.Add(ToRecord(receivedEvent));
+            await EnsurePartyFileRoleAsync(
+                context, cheque.BankPartyId, cheque.OfficeFileId,
+                PartyFileRoleType.Bank, cheque.ReceivedAtUtc, token);
+            await EnsurePartyFileRoleAsync(
+                context, cheque.BorrowerPartyId, cheque.OfficeFileId,
+                PartyFileRoleType.Client, cheque.ReceivedAtUtc, token);
+            if (cheque.PromoterPartyId is Guid linkedPromoterId)
+                await EnsurePartyFileRoleAsync(
+                    context, linkedPromoterId, cheque.OfficeFileId,
+                    PartyFileRoleType.Promoter, cheque.ReceivedAtUtc, token);
             await context.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
         }, cancellationToken);
@@ -150,6 +160,31 @@ public sealed class SqliteIncomingLoanChequeRepository(
         return accountId == Guid.Empty
             ? throw new InvalidOperationException("The SDC treasury account is missing or inactive.")
             : accountId;
+    }
+
+    private static async Task EnsurePartyFileRoleAsync(
+        OfficeDbContext context,
+        Guid partyId,
+        Guid officeFileId,
+        PartyFileRoleType role,
+        DateTimeOffset createdAtUtc,
+        CancellationToken cancellationToken)
+    {
+        var exists = await context.PartyFileRoles.AnyAsync(item =>
+            item.PartyId == partyId
+            && item.OfficeFileId == officeFileId
+            && item.Role == role, cancellationToken);
+        if (exists)
+            return;
+
+        context.PartyFileRoles.Add(new PartyFileRoleRecord
+        {
+            Id = Guid.NewGuid(),
+            PartyId = partyId,
+            OfficeFileId = officeFileId,
+            Role = role,
+            CreatedAtUtcUnixMs = createdAtUtc.ToUnixTimeMilliseconds()
+        });
     }
 
     private static IncomingLoanChequeSnapshot ToSnapshot(IncomingLoanChequeRecord record)
