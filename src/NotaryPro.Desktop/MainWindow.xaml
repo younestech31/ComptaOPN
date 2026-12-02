@@ -251,6 +251,89 @@
                     </StackPanel>
                 </Border>
 
+                <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
+                        <TextBlock Text="الدفتر الفرعي للزبائن — SDC" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="كل رصيد مشتق من التخصيصات والمدفوعات والتصحيحات المرتبطة بحركات SDC المرحلة. لا تدخل الحركات المعلقة، ويظل الجزء غير الموزع ظاهراً." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                        <TextBlock Text="{Binding ClientLedgerSummaryText}" TextWrapping="Wrap" Background="#F1F5F9" Foreground="{StaticResource TextBrush}" Padding="10" Margin="0,0,0,12" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.05*" />
+                                <ColumnDefinition Width="1.95*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                <TextBlock Text="إنشاء سجل زبون" FontWeight="Bold" />
+                                <TextBlock Text="الاسم أو التسمية" FontWeight="SemiBold" Margin="0,6,0,0" />
+                                <TextBox Text="{Binding NewClientName, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="نوع الطرف" FontWeight="SemiBold" Margin="0,6,0,0" />
+                                <ComboBox ItemsSource="{Binding ClientTypeOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedClientType}" />
+                                <Button Content="إنشاء الزبون" Command="{Binding CreateClientCommand}" Margin="0,8,0,10" />
+                                <TextBlock Text="الزبائن المسجلون" FontWeight="SemiBold" />
+                                <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding SdcClients}" SelectedValuePath="Id" SelectedValue="{Binding SelectedClientId, Mode=TwoWay}" MinHeight="170" MaxHeight="220">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="الاسم" Binding="{Binding DisplayName}" Width="*" />
+                                        <DataGridTextColumn Header="النوع" Binding="{Binding PartyTypeLabel}" Width="100" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <Button Content="تحديث دفتر الزبون المحدد" Command="{Binding RefreshClientSubledgerCommand}" Margin="0,6,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                <TextBlock Text="حركات SDC المرحلة المتاحة للتخصيص أو الدفع" FontWeight="Bold" />
+                                <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding SdcClientSourceEntries}" SelectedValuePath="Id" SelectedValue="{Binding SelectedClientSourceLedgerEntryId, Mode=TwoWay}" MinHeight="120" MaxHeight="160" Margin="0,5,0,8">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredOnText}" Width="85" />
+                                        <DataGridTextColumn Header="الاتجاه" Binding="{Binding DirectionLabel}" Width="65" />
+                                        <DataGridTextColumn Header="المبلغ" Binding="{Binding AmountText}" Width="105" />
+                                        <DataGridTextColumn Header="المرجع" Binding="{Binding Reference}" Width="*" />
+                                        <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="70" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="2*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding ClientAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="المبلغ بالدينار" Margin="0,0,4,0" />
+                                    <DatePicker Grid.Column="1" SelectedDate="{Binding ClientEventDate}" Margin="4,0" />
+                                    <TextBox Grid.Column="2" Text="{Binding ClientReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع الملف أو المستند" Margin="4,0,0,0" />
+                                </Grid>
+                                <TextBox Text="{Binding ClientNotes, UpdateSourceTrigger=PropertyChanged}" ToolTip="وصف العملية أو ملاحظاتها" Margin="0,0,0,6" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Content="تخصيص مقبوض للزبون" Command="{Binding AllocateClientReceiptCommand}" Margin="0,0,4,0" />
+                                    <Button Grid.Column="1" Content="تسجيل دفع للزبون" Command="{Binding RecordClientPaymentCommand}" Margin="4,0,0,0" />
+                                </Grid>
+                                <TextBlock Text="الدفتر الزمني للزبون المحدد" FontWeight="Bold" Margin="0,10,0,4" />
+                                <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding SdcClientLedgerRows}" SelectedValuePath="Id" SelectedValue="{Binding SelectedClientLedgerEntryId, Mode=TwoWay}" MinHeight="145" MaxHeight="205">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredOnText}" Width="85" />
+                                        <DataGridTextColumn Header="العملية" Binding="{Binding EntryTypeLabel}" Width="90" />
+                                        <DataGridTextColumn Header="الجهة" Binding="{Binding DirectionLabel}" Width="65" />
+                                        <DataGridTextColumn Header="المبلغ" Binding="{Binding AmountText}" Width="90" />
+                                        <DataGridTextColumn Header="الرصيد الجاري" Binding="{Binding RunningBalanceText}" Width="105" />
+                                        <DataGridTextColumn Header="مرجع الملف/المستند" Binding="{Binding Reference}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <Grid Margin="0,7,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="2*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding ClientCorrectionAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="مبلغ التصحيح" Margin="0,0,4,0" />
+                                    <DatePicker Grid.Column="1" SelectedDate="{Binding ClientCorrectionDate}" Margin="4,0" />
+                                    <TextBox Grid.Column="2" Text="{Binding ClientCorrectionReason, UpdateSourceTrigger=PropertyChanged}" ToolTip="سبب التصحيح الإلزامي" Margin="4,0,0,0" />
+                                </Grid>
+                                <Button Content="تسجيل تصحيح عكسي للسطر المحدد" Command="{Binding CorrectClientLedgerEntryCommand}" Margin="0,5,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
                 <Grid Margin="0,0,0,18">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.7*" />
