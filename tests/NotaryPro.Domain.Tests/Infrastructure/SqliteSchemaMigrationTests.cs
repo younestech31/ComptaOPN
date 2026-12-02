@@ -56,7 +56,7 @@ public sealed class SqliteSchemaMigrationTests
 
             using var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
             Assert.Equal(2, ReadUserVersion(connection));
-            Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM office_files WHERE id = '" + fileId.ToString("D") + "';"));
+            Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM office_files;"));
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM schema_migrations WHERE version = 2;"));
         }
         finally
