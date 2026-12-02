@@ -68,6 +68,39 @@ public static class SqlCipherRuntimeGuard
         }
     }
 
+    /// <summary>
+    /// Opens an encrypted backup without changing its journal mode or other persistent settings.
+    /// </summary>
+    public static SqliteConnection OpenExistingEncryptedDatabaseReadOnly(
+        string databasePath,
+        string passphrase)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(passphrase);
+        _ = VerifyProvider();
+
+        var fullPath = Path.GetFullPath(databasePath);
+        if (!File.Exists(fullPath))
+            throw new FileNotFoundException("The encrypted database does not exist.", fullPath);
+
+        RejectPlaintextOrIncompleteDatabase(fullPath);
+
+        var connection = new SqliteConnection(
+            CreateConnectionString(fullPath, passphrase, SqliteOpenMode.ReadOnly));
+
+        try
+        {
+            connection.Open();
+            VerifyConnection(connection);
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
     public static SqliteConnection CreateNewEncryptedDatabase(string databasePath, string passphrase)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
