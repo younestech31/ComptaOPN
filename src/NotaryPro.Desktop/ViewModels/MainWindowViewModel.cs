@@ -121,6 +121,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _settlementChequeEvidenceReference = string.Empty;
     private string _settlementChequeNotes = string.Empty;
     private Guid? _selectedSettlementClearingEntryId;
+    private IReadOnlyList<LedgerEntry> _availableSettlementClearingEntries = [];
     private string _depositSettlementSummaryText = "اختر وديعة تم التحقق منها لتحضير تسويتها.";
     private Guid? _selectedClientOfficeFileId;
     private Guid? _selectedPromoterPartyId;
@@ -693,7 +694,15 @@ public sealed class MainWindowViewModel : ObservableObject
 
     public Guid? SelectedSettlementDepositId { get => _selectedSettlementDepositId; set => SetProperty(ref _selectedSettlementDepositId, value); }
     public Guid? SelectedDepositSettlementId { get => _selectedDepositSettlementId; set => SetProperty(ref _selectedDepositSettlementId, value); }
-    public Guid? SelectedSettlementChequeId { get => _selectedSettlementChequeId; set => SetProperty(ref _selectedSettlementChequeId, value); }
+    public Guid? SelectedSettlementChequeId
+    {
+        get => _selectedSettlementChequeId;
+        set
+        {
+            if (SetProperty(ref _selectedSettlementChequeId, value))
+                RefreshSettlementClearingEntryOptions();
+        }
+    }
     public DepositSettlementChequeEventType SelectedSettlementChequeEventType { get => _selectedSettlementChequeEventType; set => SetProperty(ref _selectedSettlementChequeEventType, value); }
     public DateTime? SettlementChequeDate { get => _settlementChequeDate; set => SetProperty(ref _settlementChequeDate, value); }
     public DateTime? SettlementChequeEventDate { get => _settlementChequeEventDate; set => SetProperty(ref _settlementChequeEventDate, value); }
@@ -1291,6 +1300,8 @@ public sealed class MainWindowViewModel : ObservableObject
         var deposits = await _officeDepositService.ListAsync();
         var taxVerifications = await _taxVerificationService.ListAsync();
         var depositSettlements = await _depositSettlementService.ListAsync();
+        var settlementOpnEntries = await _opnLedger.ListRecentAsync(500);
+        var settlementSdcEntries = await _sdcLedger.ListRecentAsync(500);
 
         Files.Clear();
         foreach (var file in files)
@@ -1530,19 +1541,11 @@ public sealed class MainWindowViewModel : ObservableObject
             || SettlementDepositOptions.All(item => item.Id != SelectedSettlementDepositId))
             SelectedSettlementDepositId = SettlementDepositOptions.FirstOrDefault()?.Id;
 
-        var availableClearingEntries = opnEntries.Concat(sdcEntries)
+        _availableSettlementClearingEntries = settlementOpnEntries.Concat(settlementSdcEntries)
             .Where(item => item.Status == LedgerEntryStatus.Posted
                 && item.Direction == LedgerDirection.Disbursement)
             .OrderByDescending(item => item.OccurredOn)
             .ToArray();
-        SettlementClearingEntryOptions = availableClearingEntries
-            .Select(item => new ChoiceItem<Guid>(
-                item.Id,
-                $"{item.OccurredOn:dd/MM/yyyy} | {item.Amount.ToDinars():N2} دج | {item.Reference ?? "بلا مرجع"}"))
-            .ToArray();
-        if (SelectedSettlementClearingEntryId is Guid currentClearingId
-            && SettlementClearingEntryOptions.All(item => item.Value != currentClearingId))
-            SelectedSettlementClearingEntryId = null;
 
         DepositSettlementRows.Clear();
         foreach (var snapshot in depositSettlements)
@@ -1937,6 +1940,8 @@ public sealed class MainWindowViewModel : ObservableObject
             var payee = parties.FirstOrDefault(party => party.Id == cheque.PayeePartyId)?.DisplayName ?? "مستفيد غير موجود";
             DepositSettlementChequeRows.Add(new DepositSettlementChequeRow(
                 cheque.Id,
+                cheque.TreasuryAccountId,
+                cheque.Amount.Centimes,
                 cheque.ChequeType == DepositSettlementChequeType.Tax ? "ضريبة" : "صافي الوديعة",
                 payee,
                 cheque.Amount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
@@ -1955,6 +1960,32 @@ public sealed class MainWindowViewModel : ObservableObject
         if (SelectedSettlementChequeId is null
             || DepositSettlementChequeRows.All(item => item.Id != SelectedSettlementChequeId))
             SelectedSettlementChequeId = DepositSettlementChequeRows.FirstOrDefault()?.Id;
+    }
+
+    private void RefreshSettlementClearingEntryOptions()
+    {
+        var selectedCheque = SelectedSettlementChequeId is Guid chequeId
+            ? DepositSettlementChequeRows.FirstOrDefault(item => item.Id == chequeId)
+            : null;
+
+        var matchingEntries = selectedCheque is null
+            ? Array.Empty<LedgerEntry>()
+            : _availableSettlementClearingEntries
+                .Where(item => item.TreasuryAccountId == selectedCheque.TreasuryAccountId
+                    && item.Amount.Centimes == selectedCheque.AmountCentimes)
+                .ToArray();
+
+        SettlementClearingEntryOptions = matchingEntries
+            .Select(item => new ChoiceItem<Guid>(
+                item.Id,
+                $"{item.OccurredOn:dd/MM/yyyy} | {item.Amount.ToDinars():N2} دج | {item.Reference ?? "بلا مرجع"}"))
+            .ToArray();
+
+        if (SelectedSettlementClearingEntryId is Guid selectedId
+            && SettlementClearingEntryOptions.All(item => item.Value != selectedId))
+            SelectedSettlementClearingEntryId = null;
+        if (SelectedSettlementClearingEntryId is null)
+            SelectedSettlementClearingEntryId = SettlementClearingEntryOptions.FirstOrDefault()?.Value;
     }
 
     private static string GetSettlementChequeStatusLabel(DepositSettlementChequeStatus status) =>
@@ -2212,7 +2243,8 @@ public sealed class MainWindowViewModel : ObservableObject
         status switch
         {
             OfficeDepositStatus.PendingTaxVerification => "بانتظار التحقق الجبائي",
-            OfficeDepositStatus.TaxVerified => "تم التحقق",
+            OfficeDepositStatus.TaxVerified => "تم التحقق الجبائي",
+            OfficeDepositStatus.SettlementPrepared => "التسوية محضّرة — بانتظار خصم الشيكات",
             OfficeDepositStatus.Settled => "تمت التسوية",
             OfficeDepositStatus.Cancelled => "ملغى",
             _ => "غير معروف"
@@ -2311,7 +2343,7 @@ public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Ref
 }
 public sealed record TaxVerificationRow(string DepositReference, string DocumentReference, string DocumentDateText, string TaxOfficeName, string DocumentedDebtAmountText, string Notes);
 public sealed record DepositSettlementRow(Guid Id, Guid DepositId, string DepositReference, string OriginalAmountText, string TaxAmountText, string NetAmountText, string ChequeStatusSummary);
-public sealed record DepositSettlementChequeRow(Guid Id, string ChequeTypeLabel, string PayeeName, string AmountText, string StatusLabel, string ChequeNumber, string EvidenceReference, string Notes);
+public sealed record DepositSettlementChequeRow(Guid Id, Guid TreasuryAccountId, long AmountCentimes, string ChequeTypeLabel, string PayeeName, string AmountText, string StatusLabel, string ChequeNumber, string EvidenceReference, string Notes);
 public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string IncomingChequeNumber, string Reference)
 {
     public string DisplayText => $"{OccurredOnText} | {AmountText} | {IncomingChequeNumber} | {Reference}";
