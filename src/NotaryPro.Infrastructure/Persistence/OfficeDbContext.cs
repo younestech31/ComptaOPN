@@ -15,11 +15,13 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<CashMovementRecord> CashMovements => Set<CashMovementRecord>();
     public DbSet<OfficePartyRecord> OfficeParties => Set<OfficePartyRecord>();
     public DbSet<PartyRecord> Parties => Set<PartyRecord>();
+    public DbSet<PartyFileRoleRecord> PartyFileRoles => Set<PartyFileRoleRecord>();
     public DbSet<TreasuryAccountRecord> TreasuryAccounts => Set<TreasuryAccountRecord>();
     public DbSet<LedgerEntryRecord> LedgerEntries => Set<LedgerEntryRecord>();
     public DbSet<TreasuryStatementRecord> TreasuryStatements => Set<TreasuryStatementRecord>();
     public DbSet<TreasuryStatementLineRecord> TreasuryStatementLines => Set<TreasuryStatementLineRecord>();
     public DbSet<SdcClientLedgerEntryRecord> SdcClientLedgerEntries => Set<SdcClientLedgerEntryRecord>();
+    public DbSet<SdcClientLedgerContextRecord> SdcClientLedgerContexts => Set<SdcClientLedgerContextRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -240,6 +242,26 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasForeignKey(entry => entry.PartyId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<PartyFileRoleRecord>(entity =>
+        {
+            entity.ToTable("party_file_roles", table =>
+                table.HasCheckConstraint("CK_party_file_roles_role", "role IN ('Client', 'Depositor', 'RightsHolder', 'Beneficiary', 'Promoter', 'Bank', 'TaxCollector', 'Other')"));
+            entity.HasKey(role => role.Id);
+            entity.Property(role => role.Id).HasColumnName("id");
+            entity.Property(role => role.PartyId).HasColumnName("party_id").IsRequired();
+            entity.Property(role => role.OfficeFileId).HasColumnName("office_file_id").IsRequired();
+            entity.Property(role => role.Role).HasColumnName("role")
+                .HasConversion<string>().HasMaxLength(24).IsRequired();
+            entity.Property(role => role.CreatedAtUtcUnixMs).HasColumnName("created_at_utc_unix_ms").IsRequired();
+            entity.HasOne(role => role.Party).WithMany(party => party.FileRoles)
+                .HasForeignKey(role => role.PartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(role => role.OfficeFile).WithMany(file => file.PartyFileRoles)
+                .HasForeignKey(role => role.OfficeFileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(role => new { role.PartyId, role.OfficeFileId, role.Role })
+                .IsUnique().HasDatabaseName("UX_party_file_roles_party_file_role");
+            entity.HasIndex(role => role.OfficeFileId).HasDatabaseName("IX_party_file_roles_file");
+        });
+
         modelBuilder.Entity<SdcClientLedgerEntryRecord>(entity =>
         {
             entity.ToTable("sdc_client_ledger_entries", table =>
@@ -284,12 +306,37 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.HasOne<SdcClientLedgerEntryRecord>().WithMany()
                 .HasForeignKey(entry => entry.ReversesEntryId)
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(entry => entry.Context).WithOne(context => context.LedgerEntry)
+                .HasForeignKey<SdcClientLedgerContextRecord>(context => context.LedgerEntryId)
+                .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(entry => new { entry.PartyId, entry.OccurredOn, entry.RecordedAtUtcUnixMs })
                 .HasDatabaseName("IX_sdc_client_ledger_entries_party_date");
             entity.HasIndex(entry => entry.SourceLedgerEntryId)
                 .HasDatabaseName("IX_sdc_client_ledger_entries_source");
             entity.HasIndex(entry => entry.ReversesEntryId)
                 .HasDatabaseName("IX_sdc_client_ledger_entries_reverses");
+        });
+
+        modelBuilder.Entity<SdcClientLedgerContextRecord>(entity =>
+        {
+            entity.ToTable("sdc_client_ledger_contexts", table =>
+            {
+                table.HasCheckConstraint("CK_sdc_client_ledger_contexts_project_reference", "project_reference IS NULL OR length(trim(project_reference)) > 0");
+                table.HasCheckConstraint("CK_sdc_client_ledger_contexts_property_reference", "property_unit_reference IS NULL OR length(trim(property_unit_reference)) > 0");
+            });
+            entity.HasKey(context => context.LedgerEntryId);
+            entity.Property(context => context.LedgerEntryId).HasColumnName("ledger_entry_id");
+            entity.Property(context => context.OfficeFileId).HasColumnName("office_file_id");
+            entity.Property(context => context.PromoterPartyId).HasColumnName("promoter_party_id");
+            entity.Property(context => context.RightsHolderPartyId).HasColumnName("rights_holder_party_id");
+            entity.Property(context => context.ProjectReference).HasColumnName("project_reference").HasMaxLength(80);
+            entity.Property(context => context.PropertyUnitReference).HasColumnName("property_unit_reference").HasMaxLength(80);
+            entity.HasOne(context => context.OfficeFile).WithMany()
+                .HasForeignKey(context => context.OfficeFileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(context => context.PromoterParty).WithMany()
+                .HasForeignKey(context => context.PromoterPartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(context => context.RightsHolderParty).WithMany()
+                .HasForeignKey(context => context.RightsHolderPartyId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
@@ -304,6 +351,7 @@ public sealed class OfficeFileRecord
     public long CreatedAtUtcUnixMs { get; set; }
     public ICollection<CashMovementRecord> Movements { get; set; } = new List<CashMovementRecord>();
     public ICollection<OfficePartyRecord> Parties { get; set; } = new List<OfficePartyRecord>();
+    public ICollection<PartyFileRoleRecord> PartyFileRoles { get; set; } = new List<PartyFileRoleRecord>();
 }
 
 public sealed class CashMovementRecord
@@ -342,6 +390,18 @@ public sealed class PartyRecord
     public string? Notes { get; set; }
     public long CreatedAtUtcUnixMs { get; set; }
     public ICollection<SdcClientLedgerEntryRecord> ClientLedgerEntries { get; set; } = new List<SdcClientLedgerEntryRecord>();
+    public ICollection<PartyFileRoleRecord> FileRoles { get; set; } = new List<PartyFileRoleRecord>();
+}
+
+public sealed class PartyFileRoleRecord
+{
+    public Guid Id { get; set; }
+    public Guid PartyId { get; set; }
+    public PartyRecord? Party { get; set; }
+    public Guid OfficeFileId { get; set; }
+    public OfficeFileRecord? OfficeFile { get; set; }
+    public PartyFileRoleType Role { get; set; }
+    public long CreatedAtUtcUnixMs { get; set; }
 }
 
 public sealed class TreasuryAccountRecord
@@ -420,4 +480,19 @@ public sealed class SdcClientLedgerEntryRecord
     public string? Reference { get; set; }
     public string? Notes { get; set; }
     public Guid? ReversesEntryId { get; set; }
+    public SdcClientLedgerContextRecord? Context { get; set; }
+}
+
+public sealed class SdcClientLedgerContextRecord
+{
+    public Guid LedgerEntryId { get; set; }
+    public SdcClientLedgerEntryRecord? LedgerEntry { get; set; }
+    public Guid? OfficeFileId { get; set; }
+    public OfficeFileRecord? OfficeFile { get; set; }
+    public Guid? PromoterPartyId { get; set; }
+    public PartyRecord? PromoterParty { get; set; }
+    public Guid? RightsHolderPartyId { get; set; }
+    public PartyRecord? RightsHolderParty { get; set; }
+    public string? ProjectReference { get; set; }
+    public string? PropertyUnitReference { get; set; }
 }
