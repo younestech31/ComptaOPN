@@ -196,7 +196,7 @@ public sealed class SqliteRepositoriesIntegrationTests
                 Assert.False(File.Exists(backupPath + "-shm"));
 
                 await Assert.ThrowsAsync<IOException>(() =>
-                    database.CreateEncryptedBackupAsync(backupPath));
+                    database.CreateEncryptedBackupAsync(backupPath, CancellationToken));
             }
 
             using (var restored = new SqliteOfficeDatabase(backupPath, key))
@@ -269,7 +269,7 @@ public sealed class SqliteRepositoriesIntegrationTests
                     date,
                     "SYNTHETIC-RESTORE-RECEIPT",
                     "Synthetic restore test only",
-                    now));
+                    now), CancellationToken);
 
                 await source.CreateEncryptedBackupAsync(backupPath, CancellationToken);
             }
@@ -281,7 +281,7 @@ public sealed class SqliteRepositoriesIntegrationTests
                 var files = new SqliteOfficeFileRepository(destination);
                 var previousFile = OfficeFile.Create(
                     "SYN-RESTORE-OLD", "Synthetic previous record", date, now);
-                await files.AddAsync(previousFile);
+                await files.AddAsync(previousFile, CancellationToken);
                 previousFileId = previousFile.Id;
             }
 
@@ -320,7 +320,7 @@ public sealed class SqliteRepositoriesIntegrationTests
                 var restoredFile = await files.GetByIdAsync(sourceFileId, CancellationToken);
                 Assert.NotNull(restoredFile);
                 Assert.Equal("SYN-RESTORE-SOURCE", restoredFile.Reference);
-                Assert.Null(await files.GetByIdAsync(previousFileId));
+                Assert.Null(await files.GetByIdAsync(previousFileId, CancellationToken));
 
                 var movement = Assert.Single(await movements.ListRecentAsync(10, CancellationToken));
                 Assert.Equal(43210L, movement.Amount.Centimes);
@@ -335,7 +335,7 @@ public sealed class SqliteRepositoriesIntegrationTests
                 var oldFile = await files.GetByIdAsync(previousFileId, CancellationToken);
                 Assert.NotNull(oldFile);
                 Assert.Equal("SYN-RESTORE-OLD", oldFile.Reference);
-                Assert.Null(await files.GetByIdAsync(sourceFileId));
+                Assert.Null(await files.GetByIdAsync(sourceFileId, CancellationToken));
             }
         }
         finally
