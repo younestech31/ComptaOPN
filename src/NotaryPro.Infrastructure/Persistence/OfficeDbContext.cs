@@ -127,6 +127,8 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                     "(status = 'PendingEvidence' AND evidence_reference IS NULL AND posted_at_utc_unix_ms IS NULL) OR (status = 'Posted' AND length(trim(evidence_reference)) > 0 AND posted_at_utc_unix_ms IS NOT NULL)");
             });
             entity.HasKey(entry => entry.Id);
+            entity.HasAlternateKey(entry => new { entry.Id, entry.TreasuryAccountId })
+                .HasName("AK_ledger_entries_id_treasury_account_id");
             entity.Property(entry => entry.Id).HasColumnName("id");
             entity.Property(entry => entry.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
             entity.Property(entry => entry.Direction).HasColumnName("direction")
@@ -173,7 +175,8 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.Property(statement => statement.RecordedAtUtcUnixMs).HasColumnName("recorded_at_utc_unix_ms").IsRequired();
             entity.HasOne(statement => statement.TreasuryAccount).WithMany(account => account.Statements)
                 .HasForeignKey(statement => statement.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
-            entity.HasAlternateKey(statement => new { statement.Id, statement.TreasuryAccountId });
+            entity.HasAlternateKey(statement => new { statement.Id, statement.TreasuryAccountId })
+                .HasName("AK_treasury_statements_id_treasury_account_id");
             entity.HasIndex(statement => new { statement.TreasuryAccountId, statement.PeriodStart, statement.PeriodEnd })
                 .IsUnique().HasDatabaseName("UX_treasury_statements_account_period");
             entity.HasIndex(statement => new { statement.TreasuryAccountId, statement.Reference })
