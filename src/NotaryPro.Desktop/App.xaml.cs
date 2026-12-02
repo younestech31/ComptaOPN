@@ -132,8 +132,11 @@ public partial class App : System.Windows.Application
             var partyFileRoles = new PartyFileRoleService(
                 new SqlitePartyFileRoleRepository(_database!),
                 clock);
+            var incomingLoanCheques = new IncomingLoanChequeService(
+                new SqliteIncomingLoanChequeRepository(_database!),
+                clock);
             var viewModel = new MainWindowViewModel(
-                workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger, partyFileRoles);
+                workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger, partyFileRoles, incomingLoanCheques);
 
             await viewModel.InitializeAsync();
 
