@@ -123,7 +123,11 @@ public partial class App : System.Windows.Application
             var sdcLedger = new SdcLedgerService(
                 new SqliteSdcLedgerRepository(_database!),
                 clock);
-            var viewModel = new MainWindowViewModel(workspace, partyService, opnLedger, sdcLedger);
+            var reconciliation = new TreasuryReconciliationService(
+                new SqliteTreasuryReconciliationRepository(_database!),
+                clock);
+            var viewModel = new MainWindowViewModel(
+                workspace, partyService, opnLedger, sdcLedger, reconciliation);
 
             await viewModel.InitializeAsync();
 
