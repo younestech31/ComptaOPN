@@ -219,7 +219,6 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                     .ThenInclude(item => item!.Cheques)
                         .ThenInclude(item => item.Events)
                 .Where(item => item.TreasuryAccountId == sdcAccountId
-                    && item.AccountCode == TreasuryAccountCode.SDC
                     && item.OccurredOn >= periodStart
                     && item.OccurredOn <= periodEnd
                     && item.RightsHolderPartyId == promoterPartyId
