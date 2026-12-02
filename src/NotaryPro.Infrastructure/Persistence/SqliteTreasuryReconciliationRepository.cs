@@ -147,8 +147,13 @@ public sealed class SqliteTreasuryReconciliationRepository(
             if (ledgerRecord is null)
                 throw new KeyNotFoundException($"Ledger entry '{ledgerEntryId}' does not exist.");
 
+            var statementRecord = await context.TreasuryStatements.AsNoTracking()
+                .SingleAsync(item => item.Id == lineRecord.StatementId, token);
             var line = FromRecord(lineRecord);
             var ledgerEntry = FromRecord(ledgerRecord);
+            if (ledgerEntry.OccurredOn < statementRecord.PeriodStart
+                || ledgerEntry.OccurredOn > statementRecord.PeriodEnd)
+                throw new InvalidOperationException("The ledger entry falls outside the statement period.");
             line.Match(ledgerEntry);
 
             lineRecord.MatchedLedgerEntryId = ledgerEntry.Id;
