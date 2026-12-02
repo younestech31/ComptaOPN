@@ -11,6 +11,7 @@ public sealed class OfficeDeposit
     private OfficeDeposit(
         Guid id,
         Guid treasuryAccountId,
+        TreasuryAccountCode accountCode,
         Guid officeFileId,
         Guid depositorPartyId,
         Guid rightsHolderPartyId,
@@ -24,6 +25,7 @@ public sealed class OfficeDeposit
     {
         Id = id;
         TreasuryAccountId = treasuryAccountId;
+        AccountCode = accountCode;
         OfficeFileId = officeFileId;
         DepositorPartyId = depositorPartyId;
         RightsHolderPartyId = rightsHolderPartyId;
@@ -38,6 +40,7 @@ public sealed class OfficeDeposit
 
     public Guid Id { get; }
     public Guid TreasuryAccountId { get; }
+    public TreasuryAccountCode AccountCode { get; }
     public Guid OfficeFileId { get; }
     public Guid DepositorPartyId { get; }
     public Guid RightsHolderPartyId { get; }
@@ -51,6 +54,7 @@ public sealed class OfficeDeposit
 
     public static OfficeDeposit Create(
         Guid treasuryAccountId,
+        TreasuryAccountCode accountCode,
         Guid officeFileId,
         Guid depositorPartyId,
         Guid rightsHolderPartyId,
@@ -61,7 +65,7 @@ public sealed class OfficeDeposit
         string? notes,
         DateTimeOffset createdAtUtc)
     {
-        if (treasuryAccountId == Guid.Empty || officeFileId == Guid.Empty
+        if (treasuryAccountId == Guid.Empty || accountCode is not (TreasuryAccountCode.OPN or TreasuryAccountCode.SDC) || officeFileId == Guid.Empty
             || depositorPartyId == Guid.Empty || rightsHolderPartyId == Guid.Empty
             || beneficiaryPartyId == Guid.Empty)
             throw new ArgumentException("Valid account, file, depositor, rights-holder, and optional beneficiary identifiers are required.");
@@ -74,7 +78,7 @@ public sealed class OfficeDeposit
         var normalizedNotes = NormalizeOptional(notes, nameof(notes), 500);
 
         return new OfficeDeposit(
-            Guid.NewGuid(), treasuryAccountId, officeFileId,
+            Guid.NewGuid(), treasuryAccountId, accountCode, officeFileId,
             depositorPartyId, rightsHolderPartyId, beneficiaryPartyId,
             originalAmount, occurredOn, normalizedReference, normalizedNotes,
             createdAtUtc.ToUniversalTime(), OfficeDepositStatus.PendingTaxVerification);
@@ -83,6 +87,7 @@ public sealed class OfficeDeposit
     public static OfficeDeposit Rehydrate(
         Guid id,
         Guid treasuryAccountId,
+        TreasuryAccountCode accountCode,
         Guid officeFileId,
         Guid depositorPartyId,
         Guid rightsHolderPartyId,
@@ -97,10 +102,10 @@ public sealed class OfficeDeposit
         if (id == Guid.Empty || !Enum.IsDefined(status))
             throw new ArgumentException("A valid deposit identifier and status are required.");
         var validated = Create(
-            treasuryAccountId, officeFileId, depositorPartyId, rightsHolderPartyId,
+            treasuryAccountId, accountCode, officeFileId, depositorPartyId, rightsHolderPartyId,
             beneficiaryPartyId, originalAmount, occurredOn, reference, notes, createdAtUtc);
         return new OfficeDeposit(
-            id, validated.TreasuryAccountId, validated.OfficeFileId,
+            id, validated.TreasuryAccountId, validated.AccountCode, validated.OfficeFileId,
             validated.DepositorPartyId, validated.RightsHolderPartyId,
             validated.BeneficiaryPartyId, validated.OriginalAmount,
             validated.OccurredOn, validated.Reference, validated.Notes,
