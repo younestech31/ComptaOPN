@@ -28,6 +28,9 @@ public sealed class SdcAllocationHoldTests
 
             var hold = await service.HoldReceiptAsync(
                 source.Id, Money.FromDinars(400m), "Awaiting beneficiary identification", CancellationToken);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.HoldReceiptAsync(
+                    source.Id, Money.FromDinars(400m), "Awaiting beneficiary identification", CancellationToken));
 
             var initial = Assert.Single(await service.ListSdcSourceAvailabilityAsync(CancellationToken));
             Assert.Equal(Money.Zero, initial.DistributedAmount);
@@ -50,6 +53,9 @@ public sealed class SdcAllocationHoldTests
 
             await service.ReleaseHoldAsync(
                 hold.Id, Money.FromDinars(150m), "Beneficiary confirmed for released portion", CancellationToken);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.ReleaseHoldAsync(
+                    hold.Id, Money.FromDinars(150m), "Beneficiary confirmed for released portion", CancellationToken));
 
             var afterRelease = Assert.Single(await service.ListSdcSourceAvailabilityAsync(CancellationToken));
             Assert.Equal(Money.FromDinars(500m), afterRelease.DistributedAmount);
