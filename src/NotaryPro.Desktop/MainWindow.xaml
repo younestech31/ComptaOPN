@@ -546,7 +546,44 @@
                                 <DataGridTextColumn Header="المودع" Binding="{Binding DepositorName}" Width="*" />
                                 <DataGridTextColumn Header="صاحب الحق" Binding="{Binding RightsHolderName}" Width="*" />
                                 <DataGridTextColumn Header="المستفيد المحتمل" Binding="{Binding BeneficiaryName}" Width="*" />
+                                <DataGridTextColumn Header="مرجع وثيقة الضريبة" Binding="{Binding TaxDocumentReference}" Width="130" />
+                                <DataGridTextColumn Header="الدين كما ورد" Binding="{Binding DocumentedDebtAmountText}" Width="100" />
+                                <DataGridTextColumn Header="القباضة" Binding="{Binding TaxOfficeName}" Width="130" />
                                 <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="145" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="وثيقة التحقق الجبائي" FontWeight="Bold" Margin="0,10,0,4" />
+                        <TextBlock Text="أدخل المبلغ كما هو مثبت في الوثيقة؛ الصفر مقبول ويعني عدم وجود دين مثبت. التطبيق لا يحسب الضريبة أو يحدد الخضوع." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding OfficeDepositRows}" DisplayMemberPath="DisplayText" SelectedValuePath="Id" SelectedValue="{Binding SelectedTaxVerificationDepositId}" ToolTip="الوديعة المعلقة" Margin="0,0,4,0" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding SdcClients}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectedValue="{Binding SelectedTaxOfficePartyId}" ToolTip="القباضة المصدرة" Margin="4,0" />
+                            <TextBox Grid.Column="2" Text="{Binding TaxDocumentReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع وثيقة التحقق" Margin="4,0" />
+                            <DatePicker Grid.Column="3" SelectedDate="{Binding TaxDocumentDate}" Margin="4,0,0,0" />
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding DocumentedTaxDebtAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="مبلغ الدين كما ورد في الوثيقة (0 مسموح)" Margin="0,0,4,0" />
+                            <TextBox Grid.Column="1" Text="{Binding TaxVerificationNotes, UpdateSourceTrigger=PropertyChanged}" ToolTip="ملاحظات الوثيقة" Margin="4,0" />
+                            <Button Grid.Column="2" Content="اعتماد وثيقة التحقق" Command="{Binding RegisterTaxVerificationCommand}" Margin="4,0,0,0" />
+                        </Grid>
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding TaxVerificationRows}" MinHeight="90" MaxHeight="150">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="مرجع الوديعة" Binding="{Binding DepositReference}" Width="120" />
+                                <DataGridTextColumn Header="مرجع الوثيقة" Binding="{Binding DocumentReference}" Width="120" />
+                                <DataGridTextColumn Header="تاريخ الوثيقة" Binding="{Binding DocumentDateText}" Width="100" />
+                                <DataGridTextColumn Header="القباضة" Binding="{Binding TaxOfficeName}" Width="*" />
+                                <DataGridTextColumn Header="الدين كما ورد" Binding="{Binding DocumentedDebtAmountText}" Width="110" />
+                                <DataGridTextColumn Header="ملاحظات" Binding="{Binding Notes}" Width="*" />
                             </DataGrid.Columns>
                         </DataGrid>
                     </StackPanel>
