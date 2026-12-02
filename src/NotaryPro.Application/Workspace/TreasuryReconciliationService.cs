@@ -33,6 +33,14 @@ public sealed class TreasuryReconciliationService(
         return statement;
     }
 
+    public async Task<IReadOnlyList<TreasuryStatement>> ListStatementsAsync(
+        TreasuryAccountCode accountCode,
+        CancellationToken cancellationToken = default)
+    {
+        var accountId = await _repository.GetAccountIdAsync(accountCode, cancellationToken);
+        return await _repository.ListStatementsAsync(accountId, cancellationToken);
+    }
+
     public async Task<TreasuryStatementLine> AddStatementLineAsync(
         Guid statementId,
         LedgerDirection direction,
