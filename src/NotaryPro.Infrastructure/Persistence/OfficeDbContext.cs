@@ -26,6 +26,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<SdcAllocationHoldReleaseRecord> SdcAllocationHoldReleases => Set<SdcAllocationHoldReleaseRecord>();
     public DbSet<IncomingLoanChequeRecord> IncomingLoanCheques => Set<IncomingLoanChequeRecord>();
     public DbSet<IncomingLoanChequeEventRecord> IncomingLoanChequeEvents => Set<IncomingLoanChequeEventRecord>();
+    public DbSet<OfficeDepositRecord> OfficeDeposits => Set<OfficeDepositRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -341,6 +342,48 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasForeignKey(context => context.PromoterPartyId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(context => context.RightsHolderParty).WithMany()
                 .HasForeignKey(context => context.RightsHolderPartyId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<OfficeDepositRecord>(entity =>
+        {
+            entity.ToTable("office_deposits", table =>
+            {
+                table.HasCheckConstraint("CK_office_deposits_amount", "original_amount_centimes > 0");
+                table.HasCheckConstraint("CK_office_deposits_reference", "length(trim(reference)) > 0");
+            });
+            entity.HasKey(deposit => deposit.Id);
+            entity.Property(deposit => deposit.Id).HasColumnName("id");
+            entity.Property(deposit => deposit.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(deposit => deposit.OfficeFileId).HasColumnName("office_file_id").IsRequired();
+            entity.Property(deposit => deposit.DepositorPartyId).HasColumnName("depositor_party_id").IsRequired();
+            entity.Property(deposit => deposit.RightsHolderPartyId).HasColumnName("rights_holder_party_id").IsRequired();
+            entity.Property(deposit => deposit.BeneficiaryPartyId).HasColumnName("beneficiary_party_id");
+            entity.Property(deposit => deposit.OriginalAmountCentimes).HasColumnName("original_amount_centimes").IsRequired();
+            entity.Property(deposit => deposit.OccurredOn).HasColumnName("occurred_on")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(deposit => deposit.Reference).HasColumnName("reference")
+                .HasMaxLength(120).UseCollation("NOCASE").IsRequired();
+            entity.Property(deposit => deposit.Notes).HasColumnName("notes").HasMaxLength(500);
+            entity.Property(deposit => deposit.CreatedAtUtcUnixMs).HasColumnName("created_at_utc_unix_ms").IsRequired();
+            entity.Property(deposit => deposit.Status).HasColumnName("status")
+                .HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.HasOne(deposit => deposit.TreasuryAccount).WithMany()
+                .HasForeignKey(deposit => deposit.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(deposit => deposit.OfficeFile).WithMany()
+                .HasForeignKey(deposit => deposit.OfficeFileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(deposit => deposit.DepositorParty).WithMany()
+                .HasForeignKey(deposit => deposit.DepositorPartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(deposit => deposit.RightsHolderParty).WithMany()
+                .HasForeignKey(deposit => deposit.RightsHolderPartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(deposit => deposit.BeneficiaryParty).WithMany()
+                .HasForeignKey(deposit => deposit.BeneficiaryPartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(deposit => new { deposit.TreasuryAccountId, deposit.Reference })
+                .IsUnique().HasDatabaseName("UX_office_deposits_account_reference");
+            entity.HasIndex(deposit => deposit.OfficeFileId)
+                .HasDatabaseName("IX_office_deposits_office_file");
         });
 
         modelBuilder.Entity<IncomingLoanChequeRecord>(entity =>
@@ -686,4 +729,26 @@ public sealed class IncomingLoanChequeEventRecord
     public Guid? SdcLedgerEntryId { get; set; }
     public Guid? TreasuryAccountId { get; set; }
     public LedgerEntryRecord? SdcLedgerEntry { get; set; }
+}
+
+
+public sealed class OfficeDepositRecord
+{
+    public Guid Id { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public Guid OfficeFileId { get; set; }
+    public OfficeFileRecord? OfficeFile { get; set; }
+    public Guid DepositorPartyId { get; set; }
+    public PartyRecord? DepositorParty { get; set; }
+    public Guid RightsHolderPartyId { get; set; }
+    public PartyRecord? RightsHolderParty { get; set; }
+    public Guid? BeneficiaryPartyId { get; set; }
+    public PartyRecord? BeneficiaryParty { get; set; }
+    public long OriginalAmountCentimes { get; set; }
+    public DateOnly OccurredOn { get; set; }
+    public string Reference { get; set; } = string.Empty;
+    public string? Notes { get; set; }
+    public long CreatedAtUtcUnixMs { get; set; }
+    public OfficeDepositStatus Status { get; set; }
 }
