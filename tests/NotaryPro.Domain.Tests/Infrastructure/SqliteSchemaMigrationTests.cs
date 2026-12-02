@@ -176,6 +176,8 @@ public sealed class SqliteSchemaMigrationTests
 
         using var version = connection.CreateCommand();
         version.CommandText = """
+            DROP TABLE sdc_client_ledger_entries;
+            DROP TABLE parties;
             DROP TABLE treasury_statement_lines;
             DROP TABLE treasury_statements;
             DROP TABLE ledger_entries;
