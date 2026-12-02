@@ -393,6 +393,108 @@
 
                 <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
+                        <TextBlock Text="شيكات القروض البنكية الواردة" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="تسجيل الشيك لا يضيف رصيداً إلى SDC. لا يُعتمد التحصيل إلا بعد ربط الشيك بحركة قبض SDC مرحلة وبنفس المبلغ." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding SdcClients}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectedValue="{Binding SelectedChequeBankPartyId}" ToolTip="البنك" Margin="0,0,4,0" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding SdcClients}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectedValue="{Binding SelectedChequeBorrowerPartyId}" ToolTip="المقترض" Margin="4,0" />
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding SdcClients}" DisplayMemberPath="DisplayName" SelectedValuePath="Id" SelectedValue="{Binding SelectedChequePromoterPartyId}" ToolTip="المرقي العقاري (اختياري)" Margin="4,0" />
+                            <ComboBox Grid.Column="3" ItemsSource="{Binding Files}" DisplayMemberPath="Reference" SelectedValuePath="Id" SelectedValue="{Binding SelectedChequeOfficeFileId}" ToolTip="ملف التوثيق" Margin="4,0,0,0" />
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding IncomingChequeNumber, UpdateSourceTrigger=PropertyChanged}" ToolTip="رقم الشيك" Margin="0,0,4,0" />
+                            <DatePicker Grid.Column="1" SelectedDate="{Binding IncomingChequeDate}" Margin="4,0" />
+                            <TextBox Grid.Column="2" Text="{Binding IncomingLoanReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع القرض" Margin="4,0" />
+                            <TextBox Grid.Column="3" Text="{Binding IncomingChequeReceiptReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع استلام الشيك" Margin="4,0,0,0" />
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding ApprovedLoanAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="مبلغ القرض الموافق عليه" Margin="0,0,4,0" />
+                            <TextBox Grid.Column="1" Text="{Binding ReleasedLoanAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="المبلغ المحرر فعلياً" Margin="4,0" />
+                            <TextBox Grid.Column="2" Text="{Binding IncomingChequeAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="قيمة الشيك المستلم" Margin="4,0" />
+                            <Button Grid.Column="3" Content="تسجيل الشيك المستلم" Command="{Binding RegisterIncomingLoanChequeCommand}" Margin="4,0,0,0" />
+                        </Grid>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding IncomingChequeProjectReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع المشروع" Margin="0,0,4,0" />
+                            <TextBox Grid.Column="1" Text="{Binding IncomingChequePropertyReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع العقار أو الوحدة" Margin="4,0,0,0" />
+                        </Grid>
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding IncomingLoanChequeRows}" SelectedValuePath="Id" SelectedValue="{Binding SelectedIncomingChequeId, Mode=TwoWay}" MinHeight="135" MaxHeight="210">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="رقم الشيك" Binding="{Binding ChequeNumber}" Width="100" />
+                                <DataGridTextColumn Header="البنك" Binding="{Binding BankName}" Width="*" />
+                                <DataGridTextColumn Header="المقترض" Binding="{Binding BorrowerName}" Width="*" />
+                                <DataGridTextColumn Header="تاريخ الشيك" Binding="{Binding ChequeDateText}" Width="90" />
+                                <DataGridTextColumn Header="موافق عليه" Binding="{Binding ApprovedAmountText}" Width="100" />
+                                <DataGridTextColumn Header="محرر" Binding="{Binding ReleasedAmountText}" Width="100" />
+                                <DataGridTextColumn Header="قيمة الشيك" Binding="{Binding ChequeAmountText}" Width="100" />
+                                <DataGridTextColumn Header="ملف" Binding="{Binding OfficeFileReference}" Width="110" />
+                                <DataGridTextColumn Header="مرجع القرض" Binding="{Binding LoanReference}" Width="110" />
+                                <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="100" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="تحديث حالة الشيك المحدد" FontWeight="Bold" Margin="0,10,0,4" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="2*" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding IncomingChequeSdcReceipts}" DisplayMemberPath="Reference" SelectedValuePath="Id" SelectedValue="{Binding SelectedChequeSdcEntryId}" ToolTip="حركة قبض SDC المرحلة لإثبات التحصيل" Margin="0,0,4,0" />
+                            <TextBox Grid.Column="1" Text="{Binding ChequeEventReference, UpdateSourceTrigger=PropertyChanged}" ToolTip="مرجع الإيداع أو الحدث" Margin="4,0" />
+                            <TextBox Grid.Column="2" Text="{Binding ChequeEventReason, UpdateSourceTrigger=PropertyChanged}" ToolTip="سبب الإرجاع أو الرفض أو الإلغاء" Margin="4,0,0,0" />
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="إيداع" Command="{Binding DepositIncomingLoanChequeCommand}" Margin="0,0,3,0" />
+                            <Button Grid.Column="1" Content="قيد التحصيل" Command="{Binding PendingIncomingLoanChequeCommand}" Margin="3,0" />
+                            <Button Grid.Column="2" Content="تأكيد التحصيل" Command="{Binding CollectIncomingLoanChequeCommand}" Margin="3,0" />
+                            <Button Grid.Column="3" Content="إرجاع" Command="{Binding ReturnIncomingLoanChequeCommand}" Margin="3,0" />
+                            <Button Grid.Column="4" Content="رفض" Command="{Binding RejectIncomingLoanChequeCommand}" Margin="3,0" />
+                            <Button Grid.Column="5" Content="إلغاء" Command="{Binding CancelIncomingLoanChequeCommand}" Margin="3,0,0,0" />
+                        </Grid>
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding IncomingChequeEventRows}" MinHeight="90" MaxHeight="150">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="#" Binding="{Binding Sequence}" Width="40" />
+                                <DataGridTextColumn Header="الحدث" Binding="{Binding EventTypeLabel}" Width="110" />
+                                <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredAtText}" Width="135" />
+                                <DataGridTextColumn Header="المرجع" Binding="{Binding Reference}" Width="*" />
+                                <DataGridTextColumn Header="الملاحظات/السبب" Binding="{Binding Notes}" Width="*" />
+                                <DataGridTextColumn Header="حركة SDC" Binding="{Binding SdcLedgerEntryIdText}" Width="180" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
                         <TextBlock Text="أدوار الأطراف في ملفات التوثيق" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
                         <TextBlock Text="الطرف الواحد يمكن أن يحمل أكثر من دور في الملف نفسه، ويمكن ربطه بملفات متعددة. لا يُفترض أن الزبون هو المودع أو صاحب الحق أو المستفيد." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
                         <Grid>
