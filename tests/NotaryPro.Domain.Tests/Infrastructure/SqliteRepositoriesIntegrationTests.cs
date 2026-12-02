@@ -233,7 +233,7 @@ public sealed class SqliteRepositoriesIntegrationTests
 
     private static bool HasPlaintextSqliteHeader(string path)
     {
-        var expected = Encoding.ASCII.GetBytes("SQLite format 3\\0");
+        var expected = Encoding.ASCII.GetBytes("SQLite format 3\0");
         var actual = new byte[expected.Length];
         using var stream = File.OpenRead(path);
         var read = stream.Read(actual, 0, actual.Length);
