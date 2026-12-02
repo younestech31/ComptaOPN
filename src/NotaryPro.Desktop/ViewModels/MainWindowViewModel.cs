@@ -1086,6 +1086,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var sdcBalance = await _sdcLedger.GetPostedBalanceAsync();
         var clientParties = await _clientSubledger.ListClientsAsync();
         var postedClientSources = await _clientSubledger.ListPostedSdcLedgerEntriesAsync();
+        var partyFileRoles = await _partyFileRoleService.ListAllAsync();
 
         Files.Clear();
         foreach (var file in files)
@@ -1189,6 +1190,26 @@ public sealed class MainWindowViewModel : ObservableObject
         if (SelectedClientSourceLedgerEntryId is null
             || SdcClientSourceEntries.All(entry => entry.Id != SelectedClientSourceLedgerEntryId))
             SelectedClientSourceLedgerEntryId = SdcClientSourceEntries.FirstOrDefault()?.Id;
+
+        if (SelectedClientOfficeFileId is null || Files.All(file => file.Id != SelectedClientOfficeFileId))
+            SelectedClientOfficeFileId = Files.FirstOrDefault()?.Id;
+        if (SelectedRolePartyId is null || SdcClients.All(party => party.Id != SelectedRolePartyId))
+            SelectedRolePartyId = SdcClients.FirstOrDefault()?.Id;
+        if (SelectedRoleOfficeFileId is null || Files.All(file => file.Id != SelectedRoleOfficeFileId))
+            SelectedRoleOfficeFileId = Files.FirstOrDefault()?.Id;
+
+        PartyFileRoleRows.Clear();
+        foreach (var relation in partyFileRoles)
+        {
+            var partyName = clientParties.FirstOrDefault(party => party.Id == relation.PartyId)?.DisplayName ?? "طرف غير موجود";
+            var fileReference = files.FirstOrDefault(file => file.Id == relation.OfficeFileId)?.Reference ?? "ملف غير موجود";
+            PartyFileRoleRows.Add(new PartyFileRoleRow(
+                relation.Id,
+                partyName,
+                fileReference,
+                GetPartyFileRoleLabel(relation.Role),
+                relation.CreatedAtUtc.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)));
+        }
 
         Parties.Clear();
         foreach (var party in parties)
