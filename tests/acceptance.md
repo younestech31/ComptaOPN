@@ -66,6 +66,6 @@
 | `PromoterPaymentEligibilityTests.NetDepositCannotLinkAReceiptAlreadyAllocatedToAClient` | رفض ربط الوديعة بإيصال قبض سبق استعماله في تخصيص زبون، ومنع إنشاء سجل وديعة غير صالح |
 | `PromoterPaymentEligibilityTests.NetDepositWithHistoricalClientAllocationOnSourceReceiptIsBlocked` | قراءة تعارض تاريخي محاكى وحجب صافي الوديعة بدلاً من إدراجه أو احتسابه مرة ثانية |
 | `PromoterPaymentEligibilityTests.NetDepositForPromoter_BecomesEligibleAfterPostedSourceAndPreparedSettlement_ThenIsReservedByBatch` | التأكد من رفض أي تخصيص زبون جديد بعد ربط قيد القبض كمصدر وديعة |
-| `SqliteSchemaMigrationTests` | التحقق من إنشاء جداول v16 ومشغلات قاعدة البيانات التي تتحقق من إجمالي الدفعة والشيك بما يشمل التخصيصات وصافي الودائع، ومنع التعديل والحذف لأحداث الحجز | كما تتحقق من مشغلات الحصرية التي تمنع استعمال قيد قبض الوديعة في تخصيص زبون قبل الربط أو بعده |
+| `SqliteSchemaMigrationTests` | التحقق من إنشاء جداول v16 ومشغلات قاعدة البيانات التي تتحقق من إجمالي الدفعة والشيك بما يشمل التخصيصات وصافي الودائع، ومنع التعديل والحذف لأحداث الحجز، والتحقق من مشغلات الحصرية التي تمنع استعمال قيد قبض الوديعة في تخصيص زبون قبل الربط أو بعده |
 
 نجاح Windows CI يثبت البناء والاختبارات الآلية على بيئة GitHub، ولا يثبت وحده تطابق كشوف المكتب أو صحة إجراء محاسبي أو قانوني أو جبائي، ولا يثبت النسخ والاستعادة على وسيط المكتب الفعلي. تبقى هذه البنود قبولاً يدوياً مستقلاً.
