@@ -316,12 +316,18 @@ public sealed class PromoterPaymentEligibilityTests
             // even when a caller bypasses the application service.
             using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key))
             {
-                using (var schema = connection.CreateCommand())
+                using (var trigger = connection.CreateCommand())
                 {
-                    schema.CommandText = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'promoter_payment_batch_lines';";
-                    var createSql = Convert.ToString(schema.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
-                    Assert.False(string.IsNullOrWhiteSpace(createSql));
-                    Assert.Contains("COALESCE", createSql, StringComparison.OrdinalIgnoreCase);
+                    trigger.CommandText = """
+                        SELECT COUNT(*) FROM sqlite_master
+                        WHERE type = 'trigger'
+                            AND name IN (
+                                'TR_promoter_payment_batch_lines_review_reason_insert',
+                                'TR_promoter_payment_batch_lines_review_reason_update'
+                            );
+                        """;
+                    Assert.Equal(2L, Convert.ToInt64(
+                        trigger.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
                 }
 
                 using var invalidReview = connection.CreateCommand();
