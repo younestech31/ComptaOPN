@@ -37,20 +37,28 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 throw new InvalidOperationException("The SDC treasury account is missing or inactive.");
 
             var allocationIds = eligibility.EligibleCandidates
+                .Where(item => item.SourceType is PromoterPaymentCandidateSourceType.BankLoanAllocation
+                    or PromoterPaymentCandidateSourceType.ClientReceiptAllocation)
                 .Select(item => item.Id).Distinct().ToArray();
-            if (allocationIds.Length == 0)
-                throw new InvalidOperationException("There are no eligible allocations to place in a draft.");
+            if (eligibility.EligibleCandidates.Count == 0)
+                throw new InvalidOperationException("There are no eligible items to place in a draft.");
 
-            var reservations = await (
-                from line in context.PromoterPaymentBatchLines.AsNoTracking()
-                join approvedBatch in context.PromoterPaymentBatches.AsNoTracking()
-                    on line.BatchId equals approvedBatch.Id
-                where allocationIds.Contains(line.AllocationEntryId)
-                    && approvedBatch.Status == PromoterPaymentBatchStatus.Approved
-                    && line.Decision == PromoterPaymentBatchLineDecision.Included
-                group line by line.AllocationEntryId into grouped
-                select new { AllocationEntryId = grouped.Key, Amount = grouped.Sum(item => item.ProposedAmountCentimes) })
-                .ToDictionaryAsync(item => item.AllocationEntryId, item => item.Amount, token);
+            var reservations = new Dictionary<Guid, long>();
+            if (allocationIds.Length > 0)
+            {
+                var reservationRows = await (
+                    from line in context.PromoterPaymentBatchLines.AsNoTracking()
+                    join approvedBatch in context.PromoterPaymentBatches.AsNoTracking()
+                        on line.BatchId equals approvedBatch.Id
+                    where allocationIds.Contains(line.AllocationEntryId)
+                        && approvedBatch.Status == PromoterPaymentBatchStatus.Approved
+                        && line.Decision == PromoterPaymentBatchLineDecision.Included
+                    group line by line.AllocationEntryId into grouped
+                    select new { AllocationEntryId = grouped.Key, Amount = grouped.Sum(item => item.ProposedAmountCentimes) })
+                    .ToListAsync(token);
+                reservations = reservationRows.ToDictionary(
+                    item => item.AllocationEntryId, item => item.Amount);
+            }
 
             var batch = new PromoterPaymentBatchRecord
             {
