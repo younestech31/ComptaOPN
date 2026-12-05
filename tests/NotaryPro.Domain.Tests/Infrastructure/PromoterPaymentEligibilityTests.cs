@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using NotaryPro.Application.Abstractions;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Domain.Files;
@@ -255,10 +256,12 @@ public sealed class PromoterPaymentEligibilityTests
                 Money.FromDinars(80000m), new DateOnly(2026, 12, 2),
                 "SYN-ELIGIBILITY-NET-DEPOSIT-001", "Synthetic deposit with net balance",
                 CancellationToken, sourceReceipt.Id);
-            await Assert.ThrowsAsync<SqliteException>(() => subledger.AllocateReceiptAsync(
-                depositor.Id, sourceReceipt.Id, Money.FromDinars(10000m),
-                new DateOnly(2026, 12, 2), "SYN-ELIGIBILITY-NET-DEPOSIT-ALLOCATION-AFTER-LINK",
-                null, CancellationToken, file.Id, promoter.Id, null, null, null));
+            var allocationAfterDeposit = await Assert.ThrowsAsync<DbUpdateException>(() =>
+                subledger.AllocateReceiptAsync(
+                    depositor.Id, sourceReceipt.Id, Money.FromDinars(10000m),
+                    new DateOnly(2026, 12, 2), "SYN-ELIGIBILITY-NET-DEPOSIT-ALLOCATION-AFTER-LINK",
+                    null, CancellationToken, file.Id, promoter.Id, null, null, null));
+            Assert.IsType<SqliteException>(allocationAfterDeposit.InnerException);
             await taxService.RegisterAsync(
                 deposit.Id, "SYN-ELIGIBILITY-TAX-DOC-001", new DateOnly(2026, 12, 2),
                 taxOffice.Id, Money.FromDinars(5000m), null, CancellationToken);
@@ -388,11 +391,13 @@ public sealed class PromoterPaymentEligibilityTests
 
             var depositService = new OfficeDepositService(
                 new SqliteOfficeDepositRepository(database), clock);
-            await Assert.ThrowsAsync<SqliteException>(() => depositService.RegisterDepositAsync(
-                TreasuryAccountCode.SDC, file.Id, depositor.Id, promoter.Id, promoter.Id,
-                Money.FromDinars(80000m), new DateOnly(2026, 12, 2),
-                "SYN-PREALLOCATED-DEPOSIT-001", "A receipt already allocated to a client",
-                CancellationToken, sourceReceipt.Id));
+            var depositWithAllocatedSource = await Assert.ThrowsAsync<DbUpdateException>(() =>
+                depositService.RegisterDepositAsync(
+                    TreasuryAccountCode.SDC, file.Id, depositor.Id, promoter.Id, promoter.Id,
+                    Money.FromDinars(80000m), new DateOnly(2026, 12, 2),
+                    "SYN-PREALLOCATED-DEPOSIT-001", "A receipt already allocated to a client",
+                    CancellationToken, sourceReceipt.Id));
+            Assert.IsType<SqliteException>(depositWithAllocatedSource.InnerException);
 
             Assert.Empty(await new SqliteOfficeDepositRepository(database)
                 .ListAsync(CancellationToken));
