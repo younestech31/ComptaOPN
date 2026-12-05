@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 11;
+    internal const int CurrentSchemaVersion = 12;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -805,6 +805,189 @@ internal static class SqliteSchemaMigrator
                 CREATE UNIQUE INDEX IF NOT EXISTS UX_deposit_settlement_cheque_events_ledger_entry
                     ON deposit_settlement_cheque_events(treasury_ledger_entry_id)
                     WHERE treasury_ledger_entry_id IS NOT NULL;
+                """
+            ]),
+        new(
+            12,
+            "20261205_0011_promoter_payment_batches",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS promoter_payment_batches (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    promoter_party_id TEXT NOT NULL,
+                    treasury_account_id TEXT NOT NULL,
+                    period_start TEXT NOT NULL,
+                    period_end TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('Draft', 'Approved', 'Cancelled')),
+                    total_amount_centimes INTEGER NOT NULL CHECK (total_amount_centimes >= 0),
+                    created_at_utc_unix_ms INTEGER NOT NULL CHECK (created_at_utc_unix_ms > 0),
+                    approved_at_utc_unix_ms INTEGER NULL,
+                    CONSTRAINT CK_promoter_payment_batches_period CHECK (period_end >= period_start),
+                    CONSTRAINT CK_promoter_payment_batches_approval CHECK (
+                        (status = 'Approved' AND total_amount_centimes > 0 AND approved_at_utc_unix_ms IS NOT NULL)
+                        OR
+                        (status <> 'Approved' AND approved_at_utc_unix_ms IS NULL)
+                    ),
+                    FOREIGN KEY (promoter_party_id) REFERENCES parties(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_promoter_payment_batches_promoter_period
+                    ON promoter_payment_batches(promoter_party_id, period_start, period_end, created_at_utc_unix_ms);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS promoter_payment_batch_lines (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    batch_id TEXT NOT NULL,
+                    allocation_entry_id TEXT NOT NULL,
+                    source_ledger_entry_id TEXT NOT NULL,
+                    treasury_account_id TEXT NOT NULL,
+                    client_party_id TEXT NOT NULL,
+                    office_file_id TEXT NOT NULL,
+                    source_type TEXT NOT NULL CHECK (source_type IN ('BankLoanAllocation', 'ClientReceiptAllocation')),
+                    client_name TEXT NOT NULL,
+                    office_file_reference TEXT NOT NULL,
+                    project_reference TEXT NULL,
+                    property_unit_reference TEXT NULL,
+                    source_date TEXT NOT NULL,
+                    allocation_date TEXT NOT NULL,
+                    source_reference TEXT NOT NULL,
+                    funding_reference TEXT NULL,
+                    funding_party_name TEXT NULL,
+                    source_amount_centimes INTEGER NOT NULL CHECK (source_amount_centimes > 0),
+                    original_allocated_amount_centimes INTEGER NOT NULL CHECK (original_allocated_amount_centimes > 0),
+                    corrected_amount_centimes INTEGER NOT NULL CHECK (corrected_amount_centimes >= 0),
+                    reserved_before_draft_centimes INTEGER NOT NULL CHECK (reserved_before_draft_centimes >= 0),
+                    available_at_draft_centimes INTEGER NOT NULL CHECK (available_at_draft_centimes > 0),
+                    proposed_amount_centimes INTEGER NOT NULL CHECK (
+                        proposed_amount_centimes > 0 AND proposed_amount_centimes <= available_at_draft_centimes
+                    ),
+                    decision TEXT NOT NULL CHECK (decision IN ('Included', 'Excluded', 'Deferred')),
+                    review_reason TEXT NULL,
+                    CONSTRAINT CK_promoter_payment_batch_lines_review CHECK (
+                        (decision = 'Included'
+                            AND (proposed_amount_centimes = available_at_draft_centimes
+                                OR length(trim(review_reason)) > 0))
+                        OR
+                        (decision IN ('Excluded', 'Deferred') AND length(trim(review_reason)) > 0)
+                    ),
+                    FOREIGN KEY (batch_id) REFERENCES promoter_payment_batches(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (allocation_entry_id) REFERENCES sdc_client_ledger_entries(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (source_ledger_entry_id, treasury_account_id)
+                        REFERENCES ledger_entries(id, treasury_account_id) ON DELETE RESTRICT,
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (client_party_id) REFERENCES parties(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (office_file_id) REFERENCES office_files(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_promoter_payment_batch_lines_batch_allocation
+                    ON promoter_payment_batch_lines(batch_id, allocation_entry_id);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_promoter_payment_batch_lines_allocation
+                    ON promoter_payment_batch_lines(allocation_entry_id);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_promoter_payment_batch_lines_batch_decision
+                    ON promoter_payment_batch_lines(batch_id, decision);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS promoter_payment_batch_line_events (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    batch_id TEXT NOT NULL,
+                    line_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK (sequence > 0),
+                    event_type TEXT NOT NULL CHECK (event_type IN ('Reviewed')),
+                    previous_decision TEXT NULL CHECK (
+                        previous_decision IS NULL OR previous_decision IN ('Included', 'Excluded', 'Deferred')
+                    ),
+                    new_decision TEXT NOT NULL CHECK (new_decision IN ('Included', 'Excluded', 'Deferred')),
+                    previous_amount_centimes INTEGER NOT NULL CHECK (previous_amount_centimes > 0),
+                    new_amount_centimes INTEGER NOT NULL CHECK (new_amount_centimes > 0),
+                    reason TEXT NULL,
+                    recorded_at_utc_unix_ms INTEGER NOT NULL CHECK (recorded_at_utc_unix_ms > 0),
+                    FOREIGN KEY (batch_id) REFERENCES promoter_payment_batches(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (line_id) REFERENCES promoter_payment_batch_lines(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_promoter_payment_batch_line_events_sequence
+                    ON promoter_payment_batch_line_events(line_id, sequence);
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_lines_insert_draft_only
+                BEFORE INSERT ON promoter_payment_batch_lines
+                WHEN COALESCE((SELECT status FROM promoter_payment_batches WHERE id = NEW.batch_id), '') <> 'Draft'
+                BEGIN
+                    SELECT RAISE(ABORT, 'Promoter batch lines can only be inserted into a draft batch.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_lines_update_draft_only
+                BEFORE UPDATE ON promoter_payment_batch_lines
+                WHEN COALESCE((SELECT status FROM promoter_payment_batches WHERE id = OLD.batch_id), '') <> 'Draft'
+                BEGIN
+                    SELECT RAISE(ABORT, 'Approved or closed promoter batch lines are immutable.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_lines_delete_draft_only
+                BEFORE DELETE ON promoter_payment_batch_lines
+                WHEN COALESCE((SELECT status FROM promoter_payment_batches WHERE id = OLD.batch_id), '') <> 'Draft'
+                BEGIN
+                    SELECT RAISE(ABORT, 'Approved or closed promoter batch lines cannot be deleted.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_line_events_insert_draft_only
+                BEFORE INSERT ON promoter_payment_batch_line_events
+                WHEN COALESCE((SELECT status FROM promoter_payment_batches WHERE id = NEW.batch_id), '') <> 'Draft'
+                BEGIN
+                    SELECT RAISE(ABORT, 'Review events can only be appended to a draft batch.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_line_events_no_update
+                BEFORE UPDATE ON promoter_payment_batch_line_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'Promoter batch review events are append-only.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_line_events_no_delete
+                BEFORE DELETE ON promoter_payment_batch_line_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'Promoter batch review events are append-only.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batches_approve_validated
+                BEFORE UPDATE OF status ON promoter_payment_batches
+                WHEN NEW.status = 'Approved' AND OLD.status = 'Draft'
+                BEGIN
+                    SELECT CASE
+                        WHEN NEW.total_amount_centimes <= 0
+                        THEN RAISE(ABORT, 'An approved promoter batch must have a positive total.')
+                    END;
+                    SELECT CASE
+                        WHEN NEW.total_amount_centimes <> COALESCE((
+                            SELECT SUM(proposed_amount_centimes)
+                            FROM promoter_payment_batch_lines
+                            WHERE batch_id = NEW.id AND decision = 'Included'
+                        ), 0)
+                        THEN RAISE(ABORT, 'Approved promoter batch total must equal the included line total.')
+                    END;
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batches_approved_immutable
+                BEFORE UPDATE ON promoter_payment_batches
+                WHEN OLD.status = 'Approved'
+                BEGIN
+                    SELECT RAISE(ABORT, 'An approved promoter batch is immutable.');
+                END;
                 """
             ])
     ];
