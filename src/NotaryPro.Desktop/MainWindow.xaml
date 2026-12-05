@@ -529,11 +529,13 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="2*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBox Grid.Column="0" Text="{Binding DepositAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="المبلغ الأصلي للوديعة" Margin="0,0,4,0" />
-                            <TextBox Grid.Column="1" Text="{Binding DepositNotes, UpdateSourceTrigger=PropertyChanged}" ToolTip="ملاحظات" Margin="4,0" />
-                            <Button Grid.Column="2" Content="تسجيل الوديعة" Command="{Binding RegisterOfficeDepositCommand}" Margin="4,0,0,0" />
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding DepositSourceReceiptOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedDepositSourceLedgerEntryId}" ToolTip="لقيد قبض SDC مرحّل بالمبلغ المطابق (إلزامي لوديعة SDC)" Margin="4,0" />
+                            <TextBox Grid.Column="2" Text="{Binding DepositNotes, UpdateSourceTrigger=PropertyChanged}" ToolTip="ملاحظات" Margin="4,0" />
+                            <Button Grid.Column="3" Content="تسجيل الوديعة" Command="{Binding RegisterOfficeDepositCommand}" Margin="4,0,0,0" />
                         </Grid>
                         <Button Content="تحديث قائمة الودائع" Command="{Binding RefreshOfficeDepositsCommand}" HorizontalAlignment="Left" Margin="0,0,0,5" />
                         <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding OfficeDepositRows}" MinHeight="130" MaxHeight="210">
@@ -542,6 +544,7 @@
                                 <DataGridTextColumn Header="المرجع" Binding="{Binding Reference}" Width="120" />
                                 <DataGridTextColumn Header="الحساب" Binding="{Binding AccountLabel}" Width="140" />
                                 <DataGridTextColumn Header="المبلغ الأصلي" Binding="{Binding AmountText}" Width="110" />
+                                <DataGridTextColumn Header="قيد قبض SDC المصدر" Binding="{Binding SourceReceiptReference}" Width="190" />
                                 <DataGridTextColumn Header="الملف" Binding="{Binding OfficeFileReference}" Width="100" />
                                 <DataGridTextColumn Header="المودع" Binding="{Binding DepositorName}" Width="*" />
                                 <DataGridTextColumn Header="صاحب الحق" Binding="{Binding RightsHolderName}" Width="*" />
