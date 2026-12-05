@@ -84,6 +84,81 @@ public sealed class OfficeDepositTests
     }
 
     [Fact]
+    public async Task SdcDeposit_RequiresExactPostedReceipt_AndPreventsReceiptReuse()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+            var clock = new FixedClock(new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.Zero));
+            var partyRepository = new SqliteSdcClientSubledgerRepository(database);
+            var depositor = Party.Create("Synthetic Deposit Source Depositor", PartyType.Individual, null, clock.UtcNow);
+            var rightsHolder = Party.Create("Synthetic Deposit Source Rights Holder", PartyType.Individual, null, clock.UtcNow);
+            await partyRepository.AddPartyAsync(depositor, CancellationToken);
+            await partyRepository.AddPartyAsync(rightsHolder, CancellationToken);
+            var officeFile = OfficeFile.Create(
+                "SYN-DEPOSIT-SOURCE-FILE", "Synthetic source receipt file",
+                new DateOnly(2026, 12, 5), clock.UtcNow);
+            await new SqliteOfficeFileRepository(database).AddAsync(officeFile, CancellationToken);
+
+            var sdcLedger = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
+            var service = new OfficeDepositService(new SqliteOfficeDepositRepository(database), clock);
+            var receipt = await sdcLedger.RegisterPendingAsync(
+                LedgerDirection.Receipt,
+                Money.FromDinars(325000m),
+                new DateOnly(2026, 12, 5),
+                "SYN-DEPOSIT-SOURCE-001",
+                null,
+                CancellationToken);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.RegisterDepositAsync(
+                    TreasuryAccountCode.SDC, officeFile.Id, depositor.Id, rightsHolder.Id, null,
+                    Money.FromDinars(325000m), new DateOnly(2026, 12, 5),
+                    "SYN-DEPOSIT-SOURCE-PENDING", null, CancellationToken, receipt.Id));
+
+            await sdcLedger.PostAsync(receipt.Id, "SYN-DEPOSIT-SOURCE-EVIDENCE-001", CancellationToken);
+            var postedBalance = await sdcLedger.GetPostedBalanceAsync(CancellationToken);
+            var deposit = await service.RegisterDepositAsync(
+                TreasuryAccountCode.SDC, officeFile.Id, depositor.Id, rightsHolder.Id, null,
+                Money.FromDinars(325000m), new DateOnly(2026, 12, 5),
+                "SYN-DEPOSIT-SOURCE-VALID", null, CancellationToken, receipt.Id);
+
+            Assert.Equal(receipt.Id, deposit.SourceLedgerEntryId);
+            Assert.Equal(postedBalance, await sdcLedger.GetPostedBalanceAsync(CancellationToken));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.RegisterDepositAsync(
+                    TreasuryAccountCode.SDC, officeFile.Id, depositor.Id, rightsHolder.Id, null,
+                    Money.FromDinars(325000m), new DateOnly(2026, 12, 5),
+                    "SYN-DEPOSIT-SOURCE-REUSE", null, CancellationToken, receipt.Id));
+
+            var wrongAmountReceipt = await sdcLedger.RegisterPendingAsync(
+                LedgerDirection.Receipt,
+                Money.FromDinars(300000m),
+                new DateOnly(2026, 12, 5),
+                "SYN-DEPOSIT-SOURCE-WRONG-AMOUNT",
+                null,
+                CancellationToken);
+            await sdcLedger.PostAsync(wrongAmountReceipt.Id, "SYN-DEPOSIT-SOURCE-WRONG-AMOUNT-EVIDENCE", CancellationToken);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.RegisterDepositAsync(
+                    TreasuryAccountCode.SDC, officeFile.Id, depositor.Id, rightsHolder.Id, null,
+                    Money.FromDinars(325000m), new DateOnly(2026, 12, 5),
+                    "SYN-DEPOSIT-SOURCE-AMOUNT-MISMATCH", null, CancellationToken, wrongAmountReceipt.Id));
+
+            var stored = await service.GetAsync(deposit.Id, CancellationToken);
+            Assert.NotNull(stored);
+            Assert.Equal(receipt.Id, stored.SourceLedgerEntryId);
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
     public async Task Deposit_RejectsDuplicateReferencePerAccount_ButAllowsSameReferenceInOtherAccount()
     {
         var path = NewDatabasePath();
