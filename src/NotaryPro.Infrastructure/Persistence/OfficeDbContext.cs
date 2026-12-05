@@ -436,6 +436,9 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.Property(line => line.ReservedBeforeDraftCentimes).HasColumnName("reserved_before_draft_centimes").IsRequired();
             entity.Property(line => line.AvailableAtDraftCentimes).HasColumnName("available_at_draft_centimes").IsRequired();
             entity.Property(line => line.ProposedAmountCentimes).HasColumnName("proposed_amount_centimes").IsRequired();
+            entity.Property(line => line.CorrectedAtApprovalCentimes).HasColumnName("corrected_at_approval_centimes");
+            entity.Property(line => line.ReservedAtApprovalCentimes).HasColumnName("reserved_at_approval_centimes");
+            entity.Property(line => line.AvailableAtApprovalCentimes).HasColumnName("available_at_approval_centimes");
             entity.Property(line => line.Decision).HasColumnName("decision")
                 .HasConversion<string>().HasMaxLength(16).IsRequired();
             entity.Property(line => line.ReviewReason).HasColumnName("review_reason").HasMaxLength(300);
