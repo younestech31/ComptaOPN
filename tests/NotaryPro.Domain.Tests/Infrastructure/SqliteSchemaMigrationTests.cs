@@ -21,7 +21,7 @@ public sealed class SqliteSchemaMigrationTests
             await database.InitializeAsync(CancellationToken);
 
             using var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
-            Assert.Equal(15, ReadUserVersion(connection));
+            Assert.Equal(16, ReadUserVersion(connection));
             Assert.Equal(1L, ExecuteScalarLong(
                 connection,
                 "SELECT COUNT(*) FROM schema_migrations WHERE version = 2 AND migration_id = '20261202_0001_schema_migration_history';"));
@@ -46,6 +46,9 @@ public sealed class SqliteSchemaMigrationTests
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'promoter_payment_batch_line_events';"));
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'promoter_payment_cheques';"));
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'promoter_payment_cheque_events';"));
+            Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'promoter_payment_batch_deposit_net_lines';"));
+            Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'promoter_payment_batch_deposit_net_line_events';"));
+            Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'deposit_settlement_cheque_batch_events';"));
         }
         finally
         {
@@ -75,7 +78,7 @@ public sealed class SqliteSchemaMigrationTests
             }
 
             using var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
-            Assert.Equal(15, ReadUserVersion(connection));
+            Assert.Equal(16, ReadUserVersion(connection));
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM office_files;"));
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM schema_migrations WHERE version = 2;"));
         }
@@ -159,7 +162,7 @@ public sealed class SqliteSchemaMigrationTests
             }
 
             using var verification = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(restoredPath, Key);
-            Assert.Equal(15, ReadUserVersion(verification));
+            Assert.Equal(16, ReadUserVersion(verification));
         }
         finally
         {
@@ -194,6 +197,9 @@ public sealed class SqliteSchemaMigrationTests
 
         using var version = connection.CreateCommand();
         version.CommandText = """
+            DROP TABLE deposit_settlement_cheque_batch_events;
+            DROP TABLE promoter_payment_batch_deposit_net_line_events;
+            DROP TABLE promoter_payment_batch_deposit_net_lines;
             DROP TABLE promoter_payment_cheques;
             DROP TABLE promoter_payment_batch_line_events;
             DROP TABLE promoter_payment_batch_lines;

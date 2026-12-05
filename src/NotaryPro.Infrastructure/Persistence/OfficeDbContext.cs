@@ -35,6 +35,9 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<PromoterPaymentBatchRecord> PromoterPaymentBatches => Set<PromoterPaymentBatchRecord>();
     public DbSet<PromoterPaymentBatchLineRecord> PromoterPaymentBatchLines => Set<PromoterPaymentBatchLineRecord>();
     public DbSet<PromoterPaymentBatchLineEventRecord> PromoterPaymentBatchLineEvents => Set<PromoterPaymentBatchLineEventRecord>();
+    public DbSet<PromoterPaymentBatchDepositNetLineRecord> PromoterPaymentBatchDepositNetLines => Set<PromoterPaymentBatchDepositNetLineRecord>();
+    public DbSet<PromoterPaymentBatchDepositNetLineEventRecord> PromoterPaymentBatchDepositNetLineEvents => Set<PromoterPaymentBatchDepositNetLineEventRecord>();
+    public DbSet<DepositSettlementChequeBatchEventRecord> DepositSettlementChequeBatchEvents => Set<DepositSettlementChequeBatchEventRecord>();
     public DbSet<PromoterPaymentChequeRecord> PromoterPaymentCheques => Set<PromoterPaymentChequeRecord>();
     public DbSet<PromoterPaymentChequeEventRecord> PromoterPaymentChequeEvents => Set<PromoterPaymentChequeEventRecord>();
 
@@ -497,6 +500,104 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .IsUnique().HasDatabaseName("UX_promoter_payment_batch_line_events_sequence");
         });
 
+
+        modelBuilder.Entity<PromoterPaymentBatchDepositNetLineRecord>(entity =>
+        {
+            entity.ToTable("promoter_payment_batch_deposit_net_lines", table =>
+            {
+                table.HasCheckConstraint("CK_promoter_payment_batch_deposit_net_lines_amounts",
+                    "source_amount_centimes > 0 AND tax_amount_centimes >= 0 AND net_amount_centimes > 0 " +
+                    "AND source_amount_centimes = tax_amount_centimes + net_amount_centimes " +
+                    "AND available_at_draft_centimes = net_amount_centimes " +
+                    "AND proposed_amount_centimes = net_amount_centimes");
+                table.HasCheckConstraint("CK_promoter_payment_batch_deposit_net_lines_approval",
+                    "(reserved_at_approval_centimes IS NULL AND available_at_approval_centimes IS NULL) " +
+                    "OR (reserved_at_approval_centimes = 0 AND available_at_approval_centimes = net_amount_centimes)");
+                table.HasCheckConstraint("CK_promoter_payment_batch_deposit_net_lines_review",
+                    "(decision = 'Included' AND proposed_amount_centimes = net_amount_centimes) " +
+                    "OR (decision IN ('Excluded', 'Deferred') AND COALESCE(length(trim(review_reason)), 0) > 0)");
+            });
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).HasColumnName("id");
+            entity.Property(item => item.BatchId).HasColumnName("batch_id").IsRequired();
+            entity.Property(item => item.DepositId).HasColumnName("deposit_id").IsRequired();
+            entity.Property(item => item.SettlementChequeId).HasColumnName("settlement_cheque_id").IsRequired();
+            entity.Property(item => item.SourceLedgerEntryId).HasColumnName("source_ledger_entry_id").IsRequired();
+            entity.Property(item => item.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(item => item.OfficeFileId).HasColumnName("office_file_id").IsRequired();
+            entity.Property(item => item.SourceDate).HasColumnName("source_date")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(item => item.SourceReference).HasColumnName("source_reference").HasMaxLength(120).IsRequired();
+            entity.Property(item => item.FundingReference).HasColumnName("funding_reference").HasMaxLength(160);
+            entity.Property(item => item.FundingPartyName).HasColumnName("funding_party_name").HasMaxLength(180);
+            entity.Property(item => item.SourceAmountCentimes).HasColumnName("source_amount_centimes").IsRequired();
+            entity.Property(item => item.TaxAmountCentimes).HasColumnName("tax_amount_centimes").IsRequired();
+            entity.Property(item => item.NetAmountCentimes).HasColumnName("net_amount_centimes").IsRequired();
+            entity.Property(item => item.AvailableAtDraftCentimes).HasColumnName("available_at_draft_centimes").IsRequired();
+            entity.Property(item => item.ProposedAmountCentimes).HasColumnName("proposed_amount_centimes").IsRequired();
+            entity.Property(item => item.ReservedAtApprovalCentimes).HasColumnName("reserved_at_approval_centimes");
+            entity.Property(item => item.AvailableAtApprovalCentimes).HasColumnName("available_at_approval_centimes");
+            entity.Property(item => item.Decision).HasColumnName("decision")
+                .HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(item => item.ReviewReason).HasColumnName("review_reason").HasMaxLength(300);
+            entity.HasOne(item => item.Batch).WithMany(batch => batch.DepositNetLines)
+                .HasForeignKey(item => item.BatchId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.Deposit).WithMany()
+                .HasForeignKey(item => item.DepositId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.SettlementCheque).WithMany(cheque => cheque.PromoterPaymentBatchLines)
+                .HasForeignKey(item => new { item.SettlementChequeId, item.TreasuryAccountId })
+                .HasPrincipalKey(cheque => new { cheque.Id, cheque.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.SourceLedgerEntry).WithMany()
+                .HasForeignKey(item => new { item.SourceLedgerEntryId, item.TreasuryAccountId })
+                .HasPrincipalKey(source => new { source.Id, source.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.TreasuryAccount).WithMany()
+                .HasForeignKey(item => item.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.OfficeFile).WithMany()
+                .HasForeignKey(item => item.OfficeFileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.BatchId, item.SettlementChequeId })
+                .IsUnique().HasDatabaseName("UX_promoter_payment_batch_deposit_net_lines_batch_cheque");
+            entity.HasIndex(item => item.SettlementChequeId)
+                .HasDatabaseName("IX_promoter_payment_batch_deposit_net_lines_cheque");
+            entity.HasIndex(item => new { item.BatchId, item.Decision })
+                .HasDatabaseName("IX_promoter_payment_batch_deposit_net_lines_batch_decision");
+        });
+
+        modelBuilder.Entity<PromoterPaymentBatchDepositNetLineEventRecord>(entity =>
+        {
+            entity.ToTable("promoter_payment_batch_deposit_net_line_events", table =>
+            {
+                table.HasCheckConstraint("CK_promoter_payment_batch_deposit_net_line_events_sequence", "sequence > 0");
+                table.HasCheckConstraint("CK_promoter_payment_batch_deposit_net_line_events_amounts",
+                    "previous_amount_centimes > 0 AND new_amount_centimes > 0");
+            });
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).HasColumnName("id");
+            entity.Property(item => item.BatchId).HasColumnName("batch_id").IsRequired();
+            entity.Property(item => item.LineId).HasColumnName("line_id").IsRequired();
+            entity.Property(item => item.Sequence).HasColumnName("sequence").IsRequired();
+            entity.Property(item => item.EventType).HasColumnName("event_type")
+                .HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(item => item.PreviousDecision).HasColumnName("previous_decision")
+                .HasConversion<string>().HasMaxLength(16);
+            entity.Property(item => item.NewDecision).HasColumnName("new_decision")
+                .HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(item => item.PreviousAmountCentimes).HasColumnName("previous_amount_centimes").IsRequired();
+            entity.Property(item => item.NewAmountCentimes).HasColumnName("new_amount_centimes").IsRequired();
+            entity.Property(item => item.Reason).HasColumnName("reason").HasMaxLength(300);
+            entity.Property(item => item.RecordedAtUtcUnixMs).HasColumnName("recorded_at_utc_unix_ms").IsRequired();
+            entity.HasOne(item => item.Batch).WithMany()
+                .HasForeignKey(item => item.BatchId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.Line).WithMany(line => line.Events)
+                .HasForeignKey(item => item.LineId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.LineId, item.Sequence })
+                .IsUnique().HasDatabaseName("UX_promoter_payment_batch_deposit_net_line_events_sequence");
+        });
+
         modelBuilder.Entity<PromoterPaymentChequeRecord>(entity =>
         {
             entity.ToTable("promoter_payment_cheques", table =>
@@ -667,6 +768,51 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.HasIndex(chequeEvent => chequeEvent.TreasuryLedgerEntryId)
                 .IsUnique().HasFilter("treasury_ledger_entry_id IS NOT NULL")
                 .HasDatabaseName("UX_deposit_settlement_cheque_events_ledger_entry");
+        });
+
+
+        modelBuilder.Entity<DepositSettlementChequeBatchEventRecord>(entity =>
+        {
+            entity.ToTable("deposit_settlement_cheque_batch_events", table =>
+            {
+                table.HasCheckConstraint("CK_deposit_settlement_cheque_batch_events_sequence", "sequence > 0");
+                table.HasCheckConstraint("CK_deposit_settlement_cheque_batch_events_shape",
+                    "(event_type = 'ConsolidatedIntoPromoterBatch' AND promoter_payment_cheque_id IS NULL AND evidence_reference IS NULL) " +
+                    "OR (event_type = 'PaidThroughPromoterBatch' AND promoter_payment_cheque_id IS NOT NULL AND COALESCE(length(trim(evidence_reference)), 0) > 0)");
+            });
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).HasColumnName("id");
+            entity.Property(item => item.ChequeId).HasColumnName("cheque_id").IsRequired();
+            entity.Property(item => item.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(item => item.Sequence).HasColumnName("sequence").IsRequired();
+            entity.Property(item => item.EventType).HasColumnName("event_type")
+                .HasConversion<string>().HasMaxLength(40).IsRequired();
+            entity.Property(item => item.OccurredAtUtcUnixMs).HasColumnName("occurred_at_utc_unix_ms").IsRequired();
+            entity.Property(item => item.RecordedAtUtcUnixMs).HasColumnName("recorded_at_utc_unix_ms").IsRequired();
+            entity.Property(item => item.PromoterPaymentBatchId).HasColumnName("promoter_payment_batch_id").IsRequired();
+            entity.Property(item => item.PromoterPaymentBatchLineId).HasColumnName("promoter_payment_batch_line_id").IsRequired();
+            entity.Property(item => item.PromoterPaymentChequeId).HasColumnName("promoter_payment_cheque_id");
+            entity.Property(item => item.EvidenceReference).HasColumnName("evidence_reference").HasMaxLength(160);
+            entity.HasOne(item => item.Cheque).WithMany(cheque => cheque.BatchEvents)
+                .HasForeignKey(item => new { item.ChequeId, item.TreasuryAccountId })
+                .HasPrincipalKey(cheque => new { cheque.Id, cheque.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.TreasuryAccount).WithMany()
+                .HasForeignKey(item => item.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.PromoterPaymentBatch).WithMany()
+                .HasForeignKey(item => item.PromoterPaymentBatchId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.PromoterPaymentBatchLine).WithMany(line => line.BatchEvents)
+                .HasForeignKey(item => item.PromoterPaymentBatchLineId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.PromoterPaymentCheque).WithMany()
+                .HasForeignKey(item => item.PromoterPaymentChequeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.ChequeId, item.Sequence })
+                .IsUnique().HasDatabaseName("UX_deposit_settlement_cheque_batch_events_sequence");
+            entity.HasIndex(item => item.ChequeId).IsUnique()
+                .HasFilter("event_type = 'ConsolidatedIntoPromoterBatch'")
+                .HasDatabaseName("UX_deposit_settlement_cheque_batch_events_consolidated");
+            entity.HasIndex(item => item.ChequeId).IsUnique()
+                .HasFilter("event_type = 'PaidThroughPromoterBatch'")
+                .HasDatabaseName("UX_deposit_settlement_cheque_batch_events_paid");
         });
 
         modelBuilder.Entity<TaxVerificationRecord>(entity =>
@@ -1147,6 +1293,7 @@ public sealed class PromoterPaymentBatchRecord
     public long CreatedAtUtcUnixMs { get; set; }
     public long? ApprovedAtUtcUnixMs { get; set; }
     public ICollection<PromoterPaymentBatchLineRecord> Lines { get; set; } = new List<PromoterPaymentBatchLineRecord>();
+    public ICollection<PromoterPaymentBatchDepositNetLineRecord> DepositNetLines { get; set; } = new List<PromoterPaymentBatchDepositNetLineRecord>();
 }
 
 public sealed class PromoterPaymentBatchLineRecord
@@ -1210,6 +1357,76 @@ public sealed class PromoterPaymentBatchLineEventRecord
     public long RecordedAtUtcUnixMs { get; set; }
 }
 
+
+public sealed class PromoterPaymentBatchDepositNetLineRecord
+{
+    public Guid Id { get; set; }
+    public Guid BatchId { get; set; }
+    public PromoterPaymentBatchRecord? Batch { get; set; }
+    public Guid DepositId { get; set; }
+    public OfficeDepositRecord? Deposit { get; set; }
+    public Guid SettlementChequeId { get; set; }
+    public DepositSettlementChequeRecord? SettlementCheque { get; set; }
+    public Guid SourceLedgerEntryId { get; set; }
+    public LedgerEntryRecord? SourceLedgerEntry { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public Guid OfficeFileId { get; set; }
+    public OfficeFileRecord? OfficeFile { get; set; }
+    public DateOnly SourceDate { get; set; }
+    public string SourceReference { get; set; } = string.Empty;
+    public string? FundingReference { get; set; }
+    public string? FundingPartyName { get; set; }
+    public long SourceAmountCentimes { get; set; }
+    public long TaxAmountCentimes { get; set; }
+    public long NetAmountCentimes { get; set; }
+    public long AvailableAtDraftCentimes { get; set; }
+    public long ProposedAmountCentimes { get; set; }
+    public long? ReservedAtApprovalCentimes { get; set; }
+    public long? AvailableAtApprovalCentimes { get; set; }
+    public PromoterPaymentBatchLineDecision Decision { get; set; }
+    public string? ReviewReason { get; set; }
+    public ICollection<PromoterPaymentBatchDepositNetLineEventRecord> Events { get; set; } = new List<PromoterPaymentBatchDepositNetLineEventRecord>();
+    public ICollection<DepositSettlementChequeBatchEventRecord> BatchEvents { get; set; } = new List<DepositSettlementChequeBatchEventRecord>();
+}
+
+public sealed class PromoterPaymentBatchDepositNetLineEventRecord
+{
+    public Guid Id { get; set; }
+    public Guid BatchId { get; set; }
+    public PromoterPaymentBatchRecord? Batch { get; set; }
+    public Guid LineId { get; set; }
+    public PromoterPaymentBatchDepositNetLineRecord? Line { get; set; }
+    public int Sequence { get; set; }
+    public PromoterPaymentBatchLineEventType EventType { get; set; }
+    public PromoterPaymentBatchLineDecision? PreviousDecision { get; set; }
+    public PromoterPaymentBatchLineDecision NewDecision { get; set; }
+    public long PreviousAmountCentimes { get; set; }
+    public long NewAmountCentimes { get; set; }
+    public string? Reason { get; set; }
+    public long RecordedAtUtcUnixMs { get; set; }
+}
+
+public sealed class DepositSettlementChequeBatchEventRecord
+{
+    public Guid Id { get; set; }
+    public Guid ChequeId { get; set; }
+    public DepositSettlementChequeRecord? Cheque { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public int Sequence { get; set; }
+    public DepositSettlementChequeBatchEventType EventType { get; set; }
+    public long OccurredAtUtcUnixMs { get; set; }
+    public long RecordedAtUtcUnixMs { get; set; }
+    public Guid PromoterPaymentBatchId { get; set; }
+    public PromoterPaymentBatchRecord? PromoterPaymentBatch { get; set; }
+    public Guid PromoterPaymentBatchLineId { get; set; }
+    public PromoterPaymentBatchDepositNetLineRecord? PromoterPaymentBatchLine { get; set; }
+    public Guid? PromoterPaymentChequeId { get; set; }
+    public PromoterPaymentChequeRecord? PromoterPaymentCheque { get; set; }
+    public string? EvidenceReference { get; set; }
+}
+
 public sealed class PromoterPaymentChequeRecord
 {
     public Guid Id { get; set; }
@@ -1270,6 +1487,8 @@ public sealed class DepositSettlementChequeRecord
     public long AmountCentimes { get; set; }
     public long CreatedAtUtcUnixMs { get; set; }
     public ICollection<DepositSettlementChequeEventRecord> Events { get; set; } = new List<DepositSettlementChequeEventRecord>();
+    public ICollection<PromoterPaymentBatchDepositNetLineRecord> PromoterPaymentBatchLines { get; set; } = new List<PromoterPaymentBatchDepositNetLineRecord>();
+    public ICollection<DepositSettlementChequeBatchEventRecord> BatchEvents { get; set; } = new List<DepositSettlementChequeBatchEventRecord>();
 }
 
 public sealed class DepositSettlementChequeEventRecord

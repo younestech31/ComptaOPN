@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 15;
+    internal const int CurrentSchemaVersion = 16;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -1277,7 +1277,348 @@ internal static class SqliteSchemaMigrator
                     SELECT RAISE(ABORT, 'A ledger entry linked as a deposit source cannot be deleted.');
                 END;
                 """
-            ])
+            ]),
+
+        new(
+            16,
+            "20261205_0015_promoter_net_deposit_batch_reservation",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS promoter_payment_batch_deposit_net_lines (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    batch_id TEXT NOT NULL,
+                    deposit_id TEXT NOT NULL,
+                    settlement_cheque_id TEXT NOT NULL,
+                    source_ledger_entry_id TEXT NOT NULL,
+                    treasury_account_id TEXT NOT NULL,
+                    office_file_id TEXT NOT NULL,
+                    source_date TEXT NOT NULL,
+                    source_reference TEXT NOT NULL,
+                    funding_reference TEXT NULL,
+                    funding_party_name TEXT NULL,
+                    source_amount_centimes INTEGER NOT NULL CHECK (source_amount_centimes > 0),
+                    tax_amount_centimes INTEGER NOT NULL CHECK (tax_amount_centimes >= 0),
+                    net_amount_centimes INTEGER NOT NULL CHECK (net_amount_centimes > 0),
+                    available_at_draft_centimes INTEGER NOT NULL CHECK (available_at_draft_centimes > 0),
+                    proposed_amount_centimes INTEGER NOT NULL CHECK (proposed_amount_centimes > 0),
+                    reserved_at_approval_centimes INTEGER NULL CHECK (reserved_at_approval_centimes = 0),
+                    available_at_approval_centimes INTEGER NULL CHECK (available_at_approval_centimes >= 0),
+                    decision TEXT NOT NULL CHECK (decision IN ('Included', 'Excluded', 'Deferred')),
+                    review_reason TEXT NULL,
+                    CHECK (source_amount_centimes = tax_amount_centimes + net_amount_centimes),
+                    CHECK (available_at_draft_centimes = net_amount_centimes
+                        AND proposed_amount_centimes = net_amount_centimes),
+                    CHECK (available_at_approval_centimes IS NULL
+                        OR available_at_approval_centimes = net_amount_centimes),
+                    CONSTRAINT CK_promoter_payment_batch_deposit_net_lines_review CHECK (
+                        (decision = 'Included' AND proposed_amount_centimes = net_amount_centimes)
+                        OR (decision IN ('Excluded', 'Deferred') AND COALESCE(length(trim(review_reason)), 0) > 0)
+                    ),
+                    FOREIGN KEY (batch_id) REFERENCES promoter_payment_batches(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (deposit_id) REFERENCES office_deposits(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (settlement_cheque_id, treasury_account_id)
+                        REFERENCES deposit_settlement_cheques(id, treasury_account_id) ON DELETE RESTRICT,
+                    FOREIGN KEY (source_ledger_entry_id, treasury_account_id)
+                        REFERENCES ledger_entries(id, treasury_account_id) ON DELETE RESTRICT,
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (office_file_id) REFERENCES office_files(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_promoter_payment_batch_deposit_net_lines_batch_cheque
+                    ON promoter_payment_batch_deposit_net_lines(batch_id, settlement_cheque_id);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_promoter_payment_batch_deposit_net_lines_cheque
+                    ON promoter_payment_batch_deposit_net_lines(settlement_cheque_id);
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS IX_promoter_payment_batch_deposit_net_lines_batch_decision
+                    ON promoter_payment_batch_deposit_net_lines(batch_id, decision);
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS promoter_payment_batch_deposit_net_line_events (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    batch_id TEXT NOT NULL,
+                    line_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK (sequence > 0),
+                    event_type TEXT NOT NULL CHECK (event_type IN ('Reviewed')),
+                    previous_decision TEXT NULL CHECK (
+                        previous_decision IS NULL OR previous_decision IN ('Included', 'Excluded', 'Deferred')
+                    ),
+                    new_decision TEXT NOT NULL CHECK (new_decision IN ('Included', 'Excluded', 'Deferred')),
+                    previous_amount_centimes INTEGER NOT NULL CHECK (previous_amount_centimes > 0),
+                    new_amount_centimes INTEGER NOT NULL CHECK (new_amount_centimes > 0),
+                    reason TEXT NULL,
+                    recorded_at_utc_unix_ms INTEGER NOT NULL CHECK (recorded_at_utc_unix_ms > 0),
+                    FOREIGN KEY (batch_id) REFERENCES promoter_payment_batches(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (line_id) REFERENCES promoter_payment_batch_deposit_net_lines(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_promoter_payment_batch_deposit_net_line_events_sequence
+                    ON promoter_payment_batch_deposit_net_line_events(line_id, sequence);
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_deposit_net_lines_insert_draft_only
+                BEFORE INSERT ON promoter_payment_batch_deposit_net_lines
+                WHEN COALESCE((SELECT status FROM promoter_payment_batches WHERE id = NEW.batch_id), '') <> 'Draft'
+                    OR NOT EXISTS (
+                        SELECT 1
+                        FROM promoter_payment_batches AS batch
+                        INNER JOIN office_deposits AS deposit ON deposit.id = NEW.deposit_id
+                        INNER JOIN deposit_settlements AS settlement ON settlement.deposit_id = deposit.id
+                        INNER JOIN deposit_settlement_cheques AS cheque
+                            ON cheque.id = NEW.settlement_cheque_id
+                            AND cheque.settlement_id = settlement.id
+                            AND cheque.treasury_account_id = deposit.treasury_account_id
+                        INNER JOIN ledger_entries AS source
+                            ON source.id = NEW.source_ledger_entry_id
+                            AND source.treasury_account_id = NEW.treasury_account_id
+                        INNER JOIN treasury_accounts AS account ON account.id = NEW.treasury_account_id
+                        WHERE batch.id = NEW.batch_id
+                            AND batch.promoter_party_id = deposit.rights_holder_party_id
+                            AND (deposit.beneficiary_party_id IS NULL
+                                OR deposit.beneficiary_party_id = batch.promoter_party_id)
+                            AND batch.treasury_account_id = NEW.treasury_account_id
+                            AND account.code = 'SDC'
+                            AND deposit.treasury_account_id = NEW.treasury_account_id
+                            AND deposit.office_file_id = NEW.office_file_id
+                            AND deposit.status = 'SettlementPrepared'
+                            AND deposit.source_ledger_entry_id = NEW.source_ledger_entry_id
+                            AND deposit.original_amount_centimes = NEW.source_amount_centimes
+                            AND settlement.original_amount_centimes = NEW.source_amount_centimes
+                            AND settlement.tax_amount_centimes = NEW.tax_amount_centimes
+                            AND settlement.net_amount_centimes = NEW.net_amount_centimes
+                            AND cheque.cheque_type = 'Net'
+                            AND cheque.payee_party_id = deposit.rights_holder_party_id
+                            AND cheque.amount_centimes = NEW.net_amount_centimes
+                            AND source.status = 'Posted'
+                            AND source.direction = 'Receipt'
+                            AND source.amount_centimes = NEW.source_amount_centimes
+                            AND NEW.available_at_draft_centimes = NEW.net_amount_centimes
+                            AND NEW.proposed_amount_centimes = NEW.net_amount_centimes
+                    )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A deposit-net batch line must match an eligible SDC net settlement cheque and its exact posted source receipt.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_deposit_net_lines_update_draft_only
+                BEFORE UPDATE ON promoter_payment_batch_deposit_net_lines
+                WHEN COALESCE((SELECT status FROM promoter_payment_batches WHERE id = OLD.batch_id), '') <> 'Draft'
+                BEGIN
+                    SELECT RAISE(ABORT, 'Approved deposit-net batch lines are immutable.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_deposit_net_lines_delete_draft_only
+                BEFORE DELETE ON promoter_payment_batch_deposit_net_lines
+                WHEN COALESCE((SELECT status FROM promoter_payment_batches WHERE id = OLD.batch_id), '') <> 'Draft'
+                BEGIN
+                    SELECT RAISE(ABORT, 'Approved deposit-net batch lines cannot be deleted.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_deposit_net_line_events_insert_draft_only
+                BEFORE INSERT ON promoter_payment_batch_deposit_net_line_events
+                WHEN COALESCE((SELECT status FROM promoter_payment_batches WHERE id = NEW.batch_id), '') <> 'Draft'
+                    OR NEW.sequence <> COALESCE((
+                        SELECT MAX(sequence) + 1
+                        FROM promoter_payment_batch_deposit_net_line_events
+                        WHERE line_id = NEW.line_id
+                    ), 1)
+                BEGIN
+                    SELECT RAISE(ABORT, 'Deposit-net review events can only append to a draft line using the next sequence.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_deposit_net_line_events_no_update
+                BEFORE UPDATE ON promoter_payment_batch_deposit_net_line_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'Deposit-net review events are append-only.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_deposit_net_line_events_no_delete
+                BEFORE DELETE ON promoter_payment_batch_deposit_net_line_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'Deposit-net review events are append-only.');
+                END;
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS deposit_settlement_cheque_batch_events (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    cheque_id TEXT NOT NULL,
+                    treasury_account_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK (sequence > 0),
+                    event_type TEXT NOT NULL CHECK (
+                        event_type IN ('ConsolidatedIntoPromoterBatch', 'PaidThroughPromoterBatch')
+                    ),
+                    occurred_at_utc_unix_ms INTEGER NOT NULL CHECK (occurred_at_utc_unix_ms > 0),
+                    recorded_at_utc_unix_ms INTEGER NOT NULL CHECK (recorded_at_utc_unix_ms > 0),
+                    promoter_payment_batch_id TEXT NOT NULL,
+                    promoter_payment_batch_line_id TEXT NOT NULL,
+                    promoter_payment_cheque_id TEXT NULL,
+                    evidence_reference TEXT NULL,
+                    CHECK (
+                        (event_type = 'ConsolidatedIntoPromoterBatch'
+                            AND promoter_payment_cheque_id IS NULL
+                            AND evidence_reference IS NULL)
+                        OR
+                        (event_type = 'PaidThroughPromoterBatch'
+                            AND promoter_payment_cheque_id IS NOT NULL
+                            AND COALESCE(length(trim(evidence_reference)), 0) > 0)
+                    ),
+                    FOREIGN KEY (cheque_id, treasury_account_id)
+                        REFERENCES deposit_settlement_cheques(id, treasury_account_id) ON DELETE RESTRICT,
+                    FOREIGN KEY (promoter_payment_batch_id)
+                        REFERENCES promoter_payment_batches(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (promoter_payment_batch_line_id)
+                        REFERENCES promoter_payment_batch_deposit_net_lines(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (promoter_payment_cheque_id)
+                        REFERENCES promoter_payment_cheques(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_deposit_settlement_cheque_batch_events_sequence
+                    ON deposit_settlement_cheque_batch_events(cheque_id, sequence);
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_deposit_settlement_cheque_batch_events_consolidated
+                    ON deposit_settlement_cheque_batch_events(cheque_id)
+                    WHERE event_type = 'ConsolidatedIntoPromoterBatch';
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_deposit_settlement_cheque_batch_events_paid
+                    ON deposit_settlement_cheque_batch_events(cheque_id)
+                    WHERE event_type = 'PaidThroughPromoterBatch';
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_deposit_settlement_cheque_batch_events_validate_insert
+                BEFORE INSERT ON deposit_settlement_cheque_batch_events
+                WHEN
+                    NEW.sequence <> COALESCE((
+                        SELECT MAX(sequence) + 1
+                        FROM deposit_settlement_cheque_batch_events
+                        WHERE cheque_id = NEW.cheque_id
+                    ), 1)
+                    OR (NEW.event_type = 'ConsolidatedIntoPromoterBatch' AND (
+                        NEW.sequence <> 1
+                        OR NOT EXISTS (
+                            SELECT 1
+                            FROM promoter_payment_batch_deposit_net_lines AS line
+                            INNER JOIN promoter_payment_batches AS batch
+                                ON batch.id = line.batch_id
+                            INNER JOIN deposit_settlement_cheques AS cheque
+                                ON cheque.id = line.settlement_cheque_id
+                                AND cheque.treasury_account_id = line.treasury_account_id
+                            INNER JOIN deposit_settlements AS settlement
+                                ON settlement.id = cheque.settlement_id
+                            INNER JOIN office_deposits AS deposit
+                                ON deposit.id = settlement.deposit_id
+                            INNER JOIN ledger_entries AS source
+                                ON source.id = deposit.source_ledger_entry_id
+                                AND source.treasury_account_id = deposit.treasury_account_id
+                            INNER JOIN treasury_accounts AS account
+                                ON account.id = deposit.treasury_account_id
+                            WHERE line.id = NEW.promoter_payment_batch_line_id
+                                AND line.batch_id = NEW.promoter_payment_batch_id
+                                AND line.settlement_cheque_id = NEW.cheque_id
+                                AND line.decision = 'Included'
+                                AND line.proposed_amount_centimes = cheque.amount_centimes
+                                AND line.source_ledger_entry_id = deposit.source_ledger_entry_id
+                                AND batch.status = 'Draft'
+                                AND batch.promoter_party_id = deposit.rights_holder_party_id
+                                AND (deposit.beneficiary_party_id IS NULL
+                                    OR deposit.beneficiary_party_id = batch.promoter_party_id)
+                                AND batch.treasury_account_id = deposit.treasury_account_id
+                                AND cheque.cheque_type = 'Net'
+                                AND cheque.payee_party_id = deposit.rights_holder_party_id
+                                AND deposit.status = 'SettlementPrepared'
+                                AND source.status = 'Posted'
+                                AND source.direction = 'Receipt'
+                                AND source.amount_centimes = deposit.original_amount_centimes
+                                AND settlement.original_amount_centimes = deposit.original_amount_centimes
+                                AND settlement.tax_amount_centimes = line.tax_amount_centimes
+                                AND settlement.net_amount_centimes = line.net_amount_centimes
+                                AND account.code = 'SDC'
+                                AND NOT EXISTS (
+                                    SELECT 1 FROM deposit_settlement_cheque_events AS individual_event
+                                    WHERE individual_event.cheque_id = NEW.cheque_id
+                                )
+                                AND NOT EXISTS (
+                                    SELECT 1 FROM deposit_settlement_cheque_batch_events AS previous_event
+                                    WHERE previous_event.cheque_id = NEW.cheque_id
+                                )
+                        )
+                    ))
+                    OR (NEW.event_type = 'PaidThroughPromoterBatch' AND (
+                        NEW.sequence <> 2
+                        OR NOT EXISTS (
+                            SELECT 1
+                            FROM deposit_settlement_cheque_batch_events AS reserved
+                            INNER JOIN promoter_payment_batch_deposit_net_lines AS line
+                                ON line.id = NEW.promoter_payment_batch_line_id
+                            INNER JOIN promoter_payment_batches AS batch
+                                ON batch.id = NEW.promoter_payment_batch_id
+                            INNER JOIN promoter_payment_cheques AS aggregate_cheque
+                                ON aggregate_cheque.id = NEW.promoter_payment_cheque_id
+                                AND aggregate_cheque.batch_id = batch.id
+                            INNER JOIN promoter_payment_cheque_events AS aggregate_event
+                                ON aggregate_event.cheque_id = aggregate_cheque.id
+                                AND aggregate_event.event_type = 'Cleared'
+                            INNER JOIN ledger_entries AS payment_entry
+                                ON payment_entry.id = aggregate_event.treasury_ledger_entry_id
+                                AND payment_entry.treasury_account_id = aggregate_cheque.treasury_account_id
+                            INNER JOIN treasury_accounts AS account
+                                ON account.id = payment_entry.treasury_account_id
+                            WHERE reserved.cheque_id = NEW.cheque_id
+                                AND reserved.event_type = 'ConsolidatedIntoPromoterBatch'
+                                AND reserved.promoter_payment_batch_id = NEW.promoter_payment_batch_id
+                                AND reserved.promoter_payment_batch_line_id = NEW.promoter_payment_batch_line_id
+                                AND line.settlement_cheque_id = NEW.cheque_id
+                                AND line.batch_id = NEW.promoter_payment_batch_id
+                                AND line.decision = 'Included'
+                                AND batch.status = 'Approved'
+                                AND aggregate_event.evidence_reference = NEW.evidence_reference
+                                AND payment_entry.status = 'Posted'
+                                AND payment_entry.direction = 'Disbursement'
+                                AND account.code = 'SDC'
+                        )
+                    ))
+                BEGIN
+                    SELECT RAISE(ABORT, 'Invalid deposit-net reservation or aggregate clearing event.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_deposit_settlement_cheque_batch_events_no_update
+                BEFORE UPDATE ON deposit_settlement_cheque_batch_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'Deposit-net batch events are append-only.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_deposit_settlement_cheque_batch_events_no_delete
+                BEFORE DELETE ON deposit_settlement_cheque_batch_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'Deposit-net batch events are append-only.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_deposit_settlement_cheque_events_block_after_batch_reservation
+                BEFORE INSERT ON deposit_settlement_cheque_events
+                WHEN EXISTS (
+                    SELECT 1 FROM deposit_settlement_cheque_batch_events
+                    WHERE cheque_id = NEW.cheque_id
+                        AND event_type = 'ConsolidatedIntoPromoterBatch'
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A net settlement cheque reserved in a promoter batch cannot be issued or cleared individually.');
+                END;
+                """
+            ]),
     ];
 
     public static void ApplyPending(

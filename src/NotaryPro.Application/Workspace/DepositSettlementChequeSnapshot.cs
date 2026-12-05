@@ -8,7 +8,9 @@ public sealed record DepositSettlementChequeSnapshot(
     string? CurrentChequeNumber,
     DateOnly? CurrentChequeDate,
     string? LastEvidenceReference,
-    string? LastNotes);
+    string? LastNotes,
+    Guid? PromoterPaymentBatchId = null,
+    Guid? PromoterPaymentChequeId = null);
 
 public sealed record DepositSettlementSnapshot(
     DepositSettlement Settlement,
