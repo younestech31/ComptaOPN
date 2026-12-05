@@ -1,0 +1,778 @@
+/* Generated from WPF XAML; do not edit. This is not visual verification. */
+.desktop-window .wpf-TextBox{padding:8px 10px;margin:5px 0px 10px 0px;border-color:#D8DEE8;border-width:1px;background:White;font-size:13px}
+.desktop-window .wpf-ComboBox{padding:6px 8px;margin:5px 0px 10px 0px;font-size:13px}
+.desktop-window .wpf-DatePicker{margin:5px 0px 10px 0px;padding:6px}
+.desktop-window .wpf-Button{padding:9px 16px;margin:5px 0px 0px 0px;background:#203A5C;color:White;border-width:0px;font-weight:600}
+.desktop-window .wpf-DataGrid{border-width:0px;background:White}
+.desktop-window .wpf-DataGrid tr:nth-child(even){background:#F8FAFC}
+.desktop-window .wpf-DataGrid th{height:38px}
+.desktop-window .wpf-DataGrid td{height:38px}
+.desktop-window .xaml-1{min-width:1080px;min-height:720px;background:#F3F5F8;font-family:"Segoe UI", Arial, sans-serif}
+.desktop-window .xaml-2{;grid-template-rows:auto minmax(0,1fr)}
+.desktop-window .xaml-3{}
+.desktop-window .xaml-4{}
+.desktop-window .xaml-5{}
+.desktop-window .xaml-6{grid-row:1;background:#203A5C;padding:18px 26px}
+.desktop-window .xaml-7{;grid-template-columns:minmax(0,1fr) auto}
+.desktop-window .xaml-8{}
+.desktop-window .xaml-9{}
+.desktop-window .xaml-10{}
+.desktop-window .xaml-11{}
+.desktop-window .xaml-12{font-size:22px;font-weight:700;color:White}
+.desktop-window .xaml-13{font-size:12px;color:#D9E3EF;margin:3px 0px 0px 0px}
+.desktop-window .xaml-14{grid-column:2;align-self:flex-end;justify-self:end}
+.desktop-window .xaml-15{color:White;font-weight:600;align-self:flex-end;justify-self:end}
+.desktop-window .xaml-16{color:#D9E3EF;font-size:11px;align-self:flex-end;justify-self:end}
+.desktop-window .xaml-17{grid-row:2}
+.desktop-window .xaml-18{margin:24px}
+.desktop-window .xaml-19{background:#FFF2D9;border-color:#E8C98D;border-width:1px;border-radius:10px;padding:14px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-20{}
+.desktop-window .xaml-21{font-weight:700;color:#7A4B00;font-size:14px}
+.desktop-window .xaml-22{color:#7A4B00;font-size:12px;white-space:pre-wrap;margin:5px 0px 0px 0px}
+.desktop-window .xaml-23{margin:0px 0px 14px 0px}
+.desktop-window .xaml-24{order:0}
+.desktop-window .xaml-25{font-size:24px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-26{font-size:12px;color:#64748B;margin:4px 0px 0px 0px}
+.desktop-window .xaml-27{order:1;flex-direction:row}
+.desktop-window .xaml-28{background:#E8EDF4;color:#203A5C;margin:0px 8px 0px 0px}
+.desktop-window .xaml-29{background:#E8EDF4;color:#203A5C}
+.desktop-window .xaml-30{margin:0px 0px 18px 0px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.desktop-window .xaml-31{background:White;border-radius:10px;padding:18px;margin:0px 8px 0px 0px}
+.desktop-window .xaml-32{}
+.desktop-window .xaml-33{color:#64748B;font-size:12px}
+.desktop-window .xaml-34{color:#203A5C;font-size:28px;font-weight:700;margin:7px 0px 0px 0px}
+.desktop-window .xaml-35{background:White;border-radius:10px;padding:18px;margin:0px 4px 0px 4px}
+.desktop-window .xaml-36{}
+.desktop-window .xaml-37{color:#64748B;font-size:12px}
+.desktop-window .xaml-38{color:#203A5C;font-size:28px;font-weight:700;margin:7px 0px 0px 0px}
+.desktop-window .xaml-39{background:White;border-radius:10px;padding:18px;margin:0px 0px 0px 8px}
+.desktop-window .xaml-40{}
+.desktop-window .xaml-41{color:#64748B;font-size:12px}
+.desktop-window .xaml-42{color:#203A5C;font-size:28px;font-weight:700;margin:7px 0px 0px 0px}
+.desktop-window .xaml-43{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-44{;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+.desktop-window .xaml-45{}
+.desktop-window .xaml-46{}
+.desktop-window .xaml-47{}
+.desktop-window .xaml-48{grid-column:1;margin:0px 10px 0px 0px}
+.desktop-window .xaml-49{font-size:17px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-50{font-size:11px;color:#64748B;margin:3px 0px 4px 0px}
+.desktop-window .xaml-51{font-size:26px;font-weight:700;color:#203A5C;margin:0px 0px 10px 0px}
+.desktop-window .xaml-52{min-height:170px;max-height:230px}
+.desktop-window .xaml-53{}
+.desktop-window .xaml-54{width:95px}
+.desktop-window .xaml-55{width:65px}
+.desktop-window .xaml-56{width:105px}
+.desktop-window .xaml-57{width:130px}
+.desktop-window .xaml-58{width:130px}
+.desktop-window .xaml-59{width:95px}
+.desktop-window .xaml-60{grid-column:2;margin:0px 0px 0px 10px}
+.desktop-window .xaml-61{font-size:17px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-62{font-size:11px;color:#64748B;margin:3px 0px 8px 0px}
+.desktop-window .xaml-63{font-size:12px;font-weight:600}
+.desktop-window .xaml-64{}
+.desktop-window .xaml-65{font-size:12px;font-weight:600}
+.desktop-window .xaml-66{}
+.desktop-window .xaml-67{font-size:12px;font-weight:600}
+.desktop-window .xaml-68{}
+.desktop-window .xaml-69{font-size:12px;font-weight:600}
+.desktop-window .xaml-70{}
+.desktop-window .xaml-71{font-size:12px;font-weight:600}
+.desktop-window .xaml-72{}
+.desktop-window .xaml-73{align-self:stretch;justify-self:stretch;margin:4px 0px 10px 0px}
+.desktop-window .xaml-74{font-size:12px;font-weight:600}
+.desktop-window .xaml-75{}
+.desktop-window .xaml-76{align-self:stretch;justify-self:stretch}
+.desktop-window .xaml-77{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-78{;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+.desktop-window .xaml-79{}
+.desktop-window .xaml-80{}
+.desktop-window .xaml-81{}
+.desktop-window .xaml-82{grid-column:1;margin:0px 10px 0px 0px}
+.desktop-window .xaml-83{font-size:17px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-84{font-size:11px;color:#64748B;margin:3px 0px 4px 0px}
+.desktop-window .xaml-85{font-size:26px;font-weight:700;color:#203A5C;margin:0px 0px 10px 0px}
+.desktop-window .xaml-86{min-height:170px;max-height:230px}
+.desktop-window .xaml-87{}
+.desktop-window .xaml-88{width:95px}
+.desktop-window .xaml-89{width:65px}
+.desktop-window .xaml-90{width:105px}
+.desktop-window .xaml-91{width:130px}
+.desktop-window .xaml-92{width:130px}
+.desktop-window .xaml-93{width:95px}
+.desktop-window .xaml-94{grid-column:2;margin:0px 0px 0px 10px}
+.desktop-window .xaml-95{font-size:17px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-96{font-size:11px;color:#64748B;margin:3px 0px 8px 0px;white-space:pre-wrap}
+.desktop-window .xaml-97{font-size:12px;font-weight:600}
+.desktop-window .xaml-98{}
+.desktop-window .xaml-99{font-size:12px;font-weight:600}
+.desktop-window .xaml-100{}
+.desktop-window .xaml-101{font-size:12px;font-weight:600}
+.desktop-window .xaml-102{}
+.desktop-window .xaml-103{font-size:12px;font-weight:600}
+.desktop-window .xaml-104{}
+.desktop-window .xaml-105{font-size:12px;font-weight:600}
+.desktop-window .xaml-106{}
+.desktop-window .xaml-107{align-self:stretch;justify-self:stretch;margin:4px 0px 10px 0px}
+.desktop-window .xaml-108{font-size:12px;font-weight:600}
+.desktop-window .xaml-109{}
+.desktop-window .xaml-110{align-self:stretch;justify-self:stretch}
+.desktop-window .xaml-111{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-112{}
+.desktop-window .xaml-113{font-size:18px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-114{font-size:11px;color:#64748B;white-space:pre-wrap;margin:3px 0px 12px 0px}
+.desktop-window .xaml-115{;grid-template-columns:minmax(0,1.1fr) minmax(0,1.9fr)}
+.desktop-window .xaml-116{}
+.desktop-window .xaml-117{}
+.desktop-window .xaml-118{}
+.desktop-window .xaml-119{grid-column:1;margin:0px 10px 0px 0px}
+.desktop-window .xaml-120{font-weight:600}
+.desktop-window .xaml-121{}
+.desktop-window .xaml-122{font-weight:600;margin:7px 0px 0px 0px}
+.desktop-window .xaml-123{}
+.desktop-window .xaml-124{font-weight:600;margin:7px 0px 0px 0px}
+.desktop-window .xaml-125{}
+.desktop-window .xaml-126{font-weight:600;margin:7px 0px 0px 0px}
+.desktop-window .xaml-127{}
+.desktop-window .xaml-128{font-weight:600;margin:7px 0px 0px 0px}
+.desktop-window .xaml-129{}
+.desktop-window .xaml-130{font-weight:600;margin:7px 0px 0px 0px}
+.desktop-window .xaml-131{}
+.desktop-window .xaml-132{margin:8px 0px 0px 0px}
+.desktop-window .xaml-133{margin:4px 0px 0px 0px}
+.desktop-window .xaml-134{font-weight:600;margin:12px 0px 4px 0px}
+.desktop-window .xaml-135{min-height:130px;max-height:190px}
+.desktop-window .xaml-136{}
+.desktop-window .xaml-137{}
+.desktop-window .xaml-138{width:150px}
+.desktop-window .xaml-139{width:90px}
+.desktop-window .xaml-140{width:90px}
+.desktop-window .xaml-141{grid-column:2;margin:0px 0px 0px 10px}
+.desktop-window .xaml-142{font-weight:700}
+.desktop-window .xaml-143{white-space:pre-wrap;color:#1F2937;background:#F1F5F9;padding:10px;margin:5px 0px 10px 0px}
+.desktop-window .xaml-144{font-weight:600}
+.desktop-window .xaml-145{margin:4px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-146{}
+.desktop-window .xaml-147{}
+.desktop-window .xaml-148{}
+.desktop-window .xaml-149{}
+.desktop-window .xaml-150{grid-column:1}
+.desktop-window .xaml-151{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-152{grid-column:3}
+.desktop-window .xaml-153{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+.desktop-window .xaml-154{}
+.desktop-window .xaml-155{}
+.desktop-window .xaml-156{}
+.desktop-window .xaml-157{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-158{grid-column:2}
+.desktop-window .xaml-159{align-self:stretch;justify-self:stretch}
+.desktop-window .xaml-160{font-weight:600;margin:10px 0px 4px 0px}
+.desktop-window .xaml-161{min-height:120px;max-height:170px}
+.desktop-window .xaml-162{}
+.desktop-window .xaml-163{width:85px}
+.desktop-window .xaml-164{width:55px}
+.desktop-window .xaml-165{width:95px}
+.desktop-window .xaml-166{}
+.desktop-window .xaml-167{width:85px}
+.desktop-window .xaml-168{font-weight:600;margin:10px 0px 4px 0px}
+.desktop-window .xaml-169{min-height:100px;max-height:145px}
+.desktop-window .xaml-170{}
+.desktop-window .xaml-171{width:85px}
+.desktop-window .xaml-172{width:55px}
+.desktop-window .xaml-173{width:95px}
+.desktop-window .xaml-174{}
+.desktop-window .xaml-175{margin:6px 0px 0px 0px}
+.desktop-window .xaml-176{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-177{}
+.desktop-window .xaml-178{font-size:18px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-179{font-size:11px;color:#64748B;white-space:pre-wrap;margin:3px 0px 10px 0px}
+.desktop-window .xaml-180{white-space:pre-wrap;background:#F1F5F9;color:#1F2937;padding:10px;margin:0px 0px 12px 0px}
+.desktop-window .xaml-181{;grid-template-columns:minmax(0,1.05fr) minmax(0,1.95fr)}
+.desktop-window .xaml-182{}
+.desktop-window .xaml-183{}
+.desktop-window .xaml-184{}
+.desktop-window .xaml-185{grid-column:1;margin:0px 10px 0px 0px}
+.desktop-window .xaml-186{font-weight:700}
+.desktop-window .xaml-187{font-weight:600;margin:6px 0px 0px 0px}
+.desktop-window .xaml-188{}
+.desktop-window .xaml-189{font-weight:600;margin:6px 0px 0px 0px}
+.desktop-window .xaml-190{}
+.desktop-window .xaml-191{margin:8px 0px 10px 0px}
+.desktop-window .xaml-192{font-weight:600}
+.desktop-window .xaml-193{min-height:170px;max-height:220px}
+.desktop-window .xaml-194{}
+.desktop-window .xaml-195{}
+.desktop-window .xaml-196{width:100px}
+.desktop-window .xaml-197{margin:6px 0px 0px 0px}
+.desktop-window .xaml-198{grid-column:2;margin:0px 0px 0px 10px}
+.desktop-window .xaml-199{font-weight:700}
+.desktop-window .xaml-200{min-height:120px;max-height:160px;margin:5px 0px 8px 0px}
+.desktop-window .xaml-201{}
+.desktop-window .xaml-202{width:85px}
+.desktop-window .xaml-203{width:65px}
+.desktop-window .xaml-204{width:95px}
+.desktop-window .xaml-205{width:85px}
+.desktop-window .xaml-206{width:85px}
+.desktop-window .xaml-207{width:85px}
+.desktop-window .xaml-208{width:110px}
+.desktop-window .xaml-209{}
+.desktop-window .xaml-210{width:70px}
+.desktop-window .xaml-211{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr)}
+.desktop-window .xaml-212{}
+.desktop-window .xaml-213{}
+.desktop-window .xaml-214{}
+.desktop-window .xaml-215{}
+.desktop-window .xaml-216{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-217{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-218{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-219{margin:0px 0px 6px 0px}
+.desktop-window .xaml-220{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-221{}
+.desktop-window .xaml-222{}
+.desktop-window .xaml-223{}
+.desktop-window .xaml-224{}
+.desktop-window .xaml-225{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-226{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-227{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-228{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-229{}
+.desktop-window .xaml-230{}
+.desktop-window .xaml-231{}
+.desktop-window .xaml-232{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-233{grid-column:2;margin:0px 0px 0px 4px}
+.desktop-window .xaml-234{;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-235{}
+.desktop-window .xaml-236{}
+.desktop-window .xaml-237{}
+.desktop-window .xaml-238{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-239{grid-column:2;margin:0px 0px 0px 4px}
+.desktop-window .xaml-240{font-weight:700;margin:10px 0px 4px 0px}
+.desktop-window .xaml-241{margin:0px 0px 5px 0px;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto}
+.desktop-window .xaml-242{}
+.desktop-window .xaml-243{}
+.desktop-window .xaml-244{}
+.desktop-window .xaml-245{}
+.desktop-window .xaml-246{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-247{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-248{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-249{min-height:95px;max-height:140px}
+.desktop-window .xaml-250{}
+.desktop-window .xaml-251{}
+.desktop-window .xaml-252{width:85px}
+.desktop-window .xaml-253{width:85px}
+.desktop-window .xaml-254{width:85px}
+.desktop-window .xaml-255{}
+.desktop-window .xaml-256{width:85px}
+.desktop-window .xaml-257{margin:5px 0px 0px 0px;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto}
+.desktop-window .xaml-258{}
+.desktop-window .xaml-259{}
+.desktop-window .xaml-260{}
+.desktop-window .xaml-261{}
+.desktop-window .xaml-262{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-263{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-264{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-265{font-weight:700;margin:10px 0px 4px 0px}
+.desktop-window .xaml-266{min-height:145px;max-height:205px}
+.desktop-window .xaml-267{}
+.desktop-window .xaml-268{width:85px}
+.desktop-window .xaml-269{width:90px}
+.desktop-window .xaml-270{width:65px}
+.desktop-window .xaml-271{width:90px}
+.desktop-window .xaml-272{width:105px}
+.desktop-window .xaml-273{}
+.desktop-window .xaml-274{width:120px}
+.desktop-window .xaml-275{width:100px}
+.desktop-window .xaml-276{width:100px}
+.desktop-window .xaml-277{width:110px}
+.desktop-window .xaml-278{width:120px}
+.desktop-window .xaml-279{width:120px}
+.desktop-window .xaml-280{margin:7px 0px 0px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr)}
+.desktop-window .xaml-281{}
+.desktop-window .xaml-282{}
+.desktop-window .xaml-283{}
+.desktop-window .xaml-284{}
+.desktop-window .xaml-285{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-286{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-287{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-288{margin:5px 0px 0px 0px}
+.desktop-window .xaml-289{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-290{}
+.desktop-window .xaml-291{font-size:18px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-292{font-size:11px;color:#64748B;white-space:pre-wrap;margin:3px 0px 10px 0px}
+.desktop-window .xaml-293{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-294{}
+.desktop-window .xaml-295{}
+.desktop-window .xaml-296{}
+.desktop-window .xaml-297{}
+.desktop-window .xaml-298{}
+.desktop-window .xaml-299{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-300{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-301{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-302{grid-column:4;margin:0px 0px 0px 4px}
+.desktop-window .xaml-303{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-304{}
+.desktop-window .xaml-305{}
+.desktop-window .xaml-306{}
+.desktop-window .xaml-307{}
+.desktop-window .xaml-308{}
+.desktop-window .xaml-309{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-310{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-311{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-312{grid-column:4;margin:0px 0px 0px 4px}
+.desktop-window .xaml-313{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-314{}
+.desktop-window .xaml-315{}
+.desktop-window .xaml-316{}
+.desktop-window .xaml-317{}
+.desktop-window .xaml-318{}
+.desktop-window .xaml-319{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-320{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-321{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-322{grid-column:4;margin:0px 0px 0px 4px}
+.desktop-window .xaml-323{margin:0px 0px 8px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-324{}
+.desktop-window .xaml-325{}
+.desktop-window .xaml-326{}
+.desktop-window .xaml-327{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-328{grid-column:2;margin:0px 0px 0px 4px}
+.desktop-window .xaml-329{align-self:flex-end;justify-self:end;margin:0px 0px 5px 0px}
+.desktop-window .xaml-330{min-height:135px;max-height:210px}
+.desktop-window .xaml-331{}
+.desktop-window .xaml-332{width:100px}
+.desktop-window .xaml-333{}
+.desktop-window .xaml-334{}
+.desktop-window .xaml-335{width:90px}
+.desktop-window .xaml-336{width:100px}
+.desktop-window .xaml-337{width:100px}
+.desktop-window .xaml-338{width:100px}
+.desktop-window .xaml-339{width:110px}
+.desktop-window .xaml-340{width:110px}
+.desktop-window .xaml-341{width:120px}
+.desktop-window .xaml-342{width:100px}
+.desktop-window .xaml-343{width:110px}
+.desktop-window .xaml-344{width:100px}
+.desktop-window .xaml-345{font-weight:700;margin:10px 0px 4px 0px}
+.desktop-window .xaml-346{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr)}
+.desktop-window .xaml-347{}
+.desktop-window .xaml-348{}
+.desktop-window .xaml-349{}
+.desktop-window .xaml-350{}
+.desktop-window .xaml-351{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-352{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-353{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-354{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-355{}
+.desktop-window .xaml-356{}
+.desktop-window .xaml-357{}
+.desktop-window .xaml-358{}
+.desktop-window .xaml-359{}
+.desktop-window .xaml-360{}
+.desktop-window .xaml-361{}
+.desktop-window .xaml-362{grid-column:1;margin:0px 3px 0px 0px}
+.desktop-window .xaml-363{grid-column:2;margin:0px 3px}
+.desktop-window .xaml-364{grid-column:3;margin:0px 3px}
+.desktop-window .xaml-365{grid-column:4;margin:0px 3px}
+.desktop-window .xaml-366{grid-column:5;margin:0px 3px}
+.desktop-window .xaml-367{grid-column:6;margin:0px 0px 0px 3px}
+.desktop-window .xaml-368{min-height:90px;max-height:150px}
+.desktop-window .xaml-369{}
+.desktop-window .xaml-370{width:40px}
+.desktop-window .xaml-371{width:110px}
+.desktop-window .xaml-372{width:135px}
+.desktop-window .xaml-373{}
+.desktop-window .xaml-374{}
+.desktop-window .xaml-375{width:180px}
+.desktop-window .xaml-376{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-377{}
+.desktop-window .xaml-378{font-size:18px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-379{font-size:11px;color:#64748B;white-space:pre-wrap;margin:3px 0px 10px 0px}
+.desktop-window .xaml-380{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-381{}
+.desktop-window .xaml-382{}
+.desktop-window .xaml-383{}
+.desktop-window .xaml-384{}
+.desktop-window .xaml-385{}
+.desktop-window .xaml-386{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-387{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-388{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-389{grid-column:4;margin:0px 0px 0px 4px}
+.desktop-window .xaml-390{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-391{}
+.desktop-window .xaml-392{}
+.desktop-window .xaml-393{}
+.desktop-window .xaml-394{}
+.desktop-window .xaml-395{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-396{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-397{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-398{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto}
+.desktop-window .xaml-399{}
+.desktop-window .xaml-400{}
+.desktop-window .xaml-401{}
+.desktop-window .xaml-402{}
+.desktop-window .xaml-403{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-404{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-405{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-406{align-self:flex-end;justify-self:end;margin:0px 0px 5px 0px}
+.desktop-window .xaml-407{min-height:130px;max-height:210px}
+.desktop-window .xaml-408{}
+.desktop-window .xaml-409{width:90px}
+.desktop-window .xaml-410{width:120px}
+.desktop-window .xaml-411{width:140px}
+.desktop-window .xaml-412{width:110px}
+.desktop-window .xaml-413{width:100px}
+.desktop-window .xaml-414{}
+.desktop-window .xaml-415{}
+.desktop-window .xaml-416{}
+.desktop-window .xaml-417{width:130px}
+.desktop-window .xaml-418{width:100px}
+.desktop-window .xaml-419{width:130px}
+.desktop-window .xaml-420{width:145px}
+.desktop-window .xaml-421{font-weight:700;margin:10px 0px 4px 0px}
+.desktop-window .xaml-422{font-size:11px;color:#64748B;white-space:pre-wrap;margin:0px 0px 6px 0px}
+.desktop-window .xaml-423{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-424{}
+.desktop-window .xaml-425{}
+.desktop-window .xaml-426{}
+.desktop-window .xaml-427{}
+.desktop-window .xaml-428{}
+.desktop-window .xaml-429{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-430{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-431{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-432{grid-column:4;margin:0px 0px 0px 4px}
+.desktop-window .xaml-433{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto}
+.desktop-window .xaml-434{}
+.desktop-window .xaml-435{}
+.desktop-window .xaml-436{}
+.desktop-window .xaml-437{}
+.desktop-window .xaml-438{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-439{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-440{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-441{min-height:90px;max-height:150px}
+.desktop-window .xaml-442{}
+.desktop-window .xaml-443{width:120px}
+.desktop-window .xaml-444{width:120px}
+.desktop-window .xaml-445{width:100px}
+.desktop-window .xaml-446{}
+.desktop-window .xaml-447{width:110px}
+.desktop-window .xaml-448{}
+.desktop-window .xaml-449{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-450{}
+.desktop-window .xaml-451{font-size:18px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-452{font-size:11px;color:#64748B;white-space:pre-wrap;margin:3px 0px 10px 0px}
+.desktop-window .xaml-453{white-space:pre-wrap;background:#F1F5F9;color:#1F2937;padding:10px;margin:0px 0px 10px 0px}
+.desktop-window .xaml-454{margin:0px 0px 8px 0px;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto}
+.desktop-window .xaml-455{}
+.desktop-window .xaml-456{}
+.desktop-window .xaml-457{}
+.desktop-window .xaml-458{}
+.desktop-window .xaml-459{}
+.desktop-window .xaml-460{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-461{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-462{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-463{grid-column:4;margin:0px 0px 0px 4px}
+.desktop-window .xaml-464{font-weight:600}
+.desktop-window .xaml-465{min-height:150px;max-height:240px;margin:4px 0px 10px 0px}
+.desktop-window .xaml-466{}
+.desktop-window .xaml-467{width:135px}
+.desktop-window .xaml-468{width:150px}
+.desktop-window .xaml-469{width:115px}
+.desktop-window .xaml-470{width:120px}
+.desktop-window .xaml-471{width:90px}
+.desktop-window .xaml-472{width:100px}
+.desktop-window .xaml-473{width:100px}
+.desktop-window .xaml-474{width:150px}
+.desktop-window .xaml-475{width:140px}
+.desktop-window .xaml-476{width:150px}
+.desktop-window .xaml-477{width:110px}
+.desktop-window .xaml-478{width:110px}
+.desktop-window .xaml-479{width:100px}
+.desktop-window .xaml-480{width:125px}
+.desktop-window .xaml-481{width:130px}
+.desktop-window .xaml-482{font-weight:600}
+.desktop-window .xaml-483{min-height:100px;max-height:180px;margin:4px 0px 0px 0px}
+.desktop-window .xaml-484{}
+.desktop-window .xaml-485{width:130px}
+.desktop-window .xaml-486{width:120px}
+.desktop-window .xaml-487{width:150px}
+.desktop-window .xaml-488{width:95px}
+.desktop-window .xaml-489{width:110px}
+.desktop-window .xaml-490{}
+.desktop-window .xaml-491{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-492{}
+.desktop-window .xaml-493{font-size:18px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-494{font-size:11px;color:#64748B;white-space:pre-wrap;margin:3px 0px 10px 0px}
+.desktop-window .xaml-495{white-space:pre-wrap;background:#F1F5F9;color:#1F2937;padding:10px;margin:0px 0px 8px 0px}
+.desktop-window .xaml-496{margin:0px 0px 8px 0px;grid-template-columns:minmax(0,1fr) auto auto}
+.desktop-window .xaml-497{}
+.desktop-window .xaml-498{}
+.desktop-window .xaml-499{}
+.desktop-window .xaml-500{}
+.desktop-window .xaml-501{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-502{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-503{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-504{font-weight:600}
+.desktop-window .xaml-505{min-height:100px;max-height:170px;margin:4px 0px 8px 0px}
+.desktop-window .xaml-506{}
+.desktop-window .xaml-507{}
+.desktop-window .xaml-508{width:180px}
+.desktop-window .xaml-509{width:130px}
+.desktop-window .xaml-510{width:130px}
+.desktop-window .xaml-511{width:75px}
+.desktop-window .xaml-512{width:75px}
+.desktop-window .xaml-513{font-weight:600}
+.desktop-window .xaml-514{min-height:120px;max-height:220px;margin:4px 0px 8px 0px}
+.desktop-window .xaml-515{}
+.desktop-window .xaml-516{width:150px}
+.desktop-window .xaml-517{width:120px}
+.desktop-window .xaml-518{width:130px}
+.desktop-window .xaml-519{width:100px}
+.desktop-window .xaml-520{width:130px}
+.desktop-window .xaml-521{width:160px}
+.desktop-window .xaml-522{width:180px}
+.desktop-window .xaml-523{width:105px}
+.desktop-window .xaml-524{width:105px}
+.desktop-window .xaml-525{width:160px}
+.desktop-window .xaml-526{width:115px}
+.desktop-window .xaml-527{width:105px}
+.desktop-window .xaml-528{width:115px}
+.desktop-window .xaml-529{width:130px}
+.desktop-window .xaml-530{width:120px}
+.desktop-window .xaml-531{width:110px}
+.desktop-window .xaml-532{}
+.desktop-window .xaml-533{font-weight:600}
+.desktop-window .xaml-534{margin:4px 0px 8px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr) auto}
+.desktop-window .xaml-535{}
+.desktop-window .xaml-536{}
+.desktop-window .xaml-537{}
+.desktop-window .xaml-538{}
+.desktop-window .xaml-539{}
+.desktop-window .xaml-540{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-541{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-542{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-543{grid-column:4;margin:0px 0px 0px 4px}
+.desktop-window .xaml-544{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-545{}
+.desktop-window .xaml-546{font-size:18px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-547{font-size:11px;color:#64748B;white-space:pre-wrap;margin:3px 0px 10px 0px}
+.desktop-window .xaml-548{white-space:pre-wrap;background:#F1F5F9;color:#1F2937;padding:10px;margin:0px 0px 8px 0px}
+.desktop-window .xaml-549{margin:0px 0px 8px 0px;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto auto auto}
+.desktop-window .xaml-550{}
+.desktop-window .xaml-551{}
+.desktop-window .xaml-552{}
+.desktop-window .xaml-553{}
+.desktop-window .xaml-554{}
+.desktop-window .xaml-555{}
+.desktop-window .xaml-556{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-557{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-558{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-559{grid-column:4;margin:0px 4px}
+.desktop-window .xaml-560{grid-column:5;margin:0px 0px 0px 4px}
+.desktop-window .xaml-561{font-weight:600;margin:10px 0px 4px 0px}
+.desktop-window .xaml-562{font-size:11px;color:#64748B;white-space:pre-wrap;margin:0px 0px 5px 0px}
+.desktop-window .xaml-563{white-space:pre-wrap;background:#F1F5F9;color:#1F2937;padding:8px;margin:0px 0px 6px 0px}
+.desktop-window .xaml-564{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1.4fr) minmax(0,1.5fr) minmax(0,1.4fr) minmax(0,2fr) auto auto}
+.desktop-window .xaml-565{}
+.desktop-window .xaml-566{}
+.desktop-window .xaml-567{}
+.desktop-window .xaml-568{}
+.desktop-window .xaml-569{}
+.desktop-window .xaml-570{}
+.desktop-window .xaml-571{}
+.desktop-window .xaml-572{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-573{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-574{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-575{grid-column:4;margin:0px 4px}
+.desktop-window .xaml-576{grid-column:5;margin:0px 4px}
+.desktop-window .xaml-577{grid-column:6;margin:0px 0px 0px 4px}
+.desktop-window .xaml-578{min-height:75px;max-height:150px;margin:4px 0px 10px 0px}
+.desktop-window .xaml-579{}
+.desktop-window .xaml-580{width:65px}
+.desktop-window .xaml-581{width:100px}
+.desktop-window .xaml-582{width:135px}
+.desktop-window .xaml-583{}
+.desktop-window .xaml-584{}
+.desktop-window .xaml-585{width:190px}
+.desktop-window .xaml-586{font-weight:600}
+.desktop-window .xaml-587{min-height:100px;max-height:230px;margin:4px 0px 0px 0px}
+.desktop-window .xaml-588{}
+.desktop-window .xaml-589{width:150px}
+.desktop-window .xaml-590{width:120px}
+.desktop-window .xaml-591{width:130px}
+.desktop-window .xaml-592{width:100px}
+.desktop-window .xaml-593{width:130px}
+.desktop-window .xaml-594{width:180px}
+.desktop-window .xaml-595{width:160px}
+.desktop-window .xaml-596{width:130px}
+.desktop-window .xaml-597{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-598{}
+.desktop-window .xaml-599{font-size:18px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-600{font-size:11px;color:#64748B;white-space:pre-wrap;margin:3px 0px 10px 0px}
+.desktop-window .xaml-601{white-space:pre-wrap;background:#F1F5F9;color:#1F2937;padding:10px;margin:0px 0px 8px 0px}
+.desktop-window .xaml-602{margin:0px 0px 8px 0px;grid-template-columns:minmax(0,3fr) auto auto}
+.desktop-window .xaml-603{}
+.desktop-window .xaml-604{}
+.desktop-window .xaml-605{}
+.desktop-window .xaml-606{}
+.desktop-window .xaml-607{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-608{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-609{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-610{font-weight:600}
+.desktop-window .xaml-611{min-height:90px;max-height:145px;margin:4px 0px 8px 0px}
+.desktop-window .xaml-612{}
+.desktop-window .xaml-613{}
+.desktop-window .xaml-614{width:110px}
+.desktop-window .xaml-615{width:110px}
+.desktop-window .xaml-616{width:110px}
+.desktop-window .xaml-617{}
+.desktop-window .xaml-618{font-weight:600}
+.desktop-window .xaml-619{min-height:90px;max-height:145px;margin:4px 0px 8px 0px}
+.desktop-window .xaml-620{}
+.desktop-window .xaml-621{width:100px}
+.desktop-window .xaml-622{}
+.desktop-window .xaml-623{width:110px}
+.desktop-window .xaml-624{width:110px}
+.desktop-window .xaml-625{width:130px}
+.desktop-window .xaml-626{width:140px}
+.desktop-window .xaml-627{}
+.desktop-window .xaml-628{font-weight:600}
+.desktop-window .xaml-629{margin:4px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}
+.desktop-window .xaml-630{}
+.desktop-window .xaml-631{}
+.desktop-window .xaml-632{}
+.desktop-window .xaml-633{}
+.desktop-window .xaml-634{}
+.desktop-window .xaml-635{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-636{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-637{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-638{grid-column:4;margin:0px 0px 0px 4px}
+.desktop-window .xaml-639{margin:0px 0px 6px 0px;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto}
+.desktop-window .xaml-640{}
+.desktop-window .xaml-641{}
+.desktop-window .xaml-642{}
+.desktop-window .xaml-643{}
+.desktop-window .xaml-644{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-645{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-646{grid-column:3;margin:0px 0px 0px 4px}
+.desktop-window .xaml-647{align-self:stretch;justify-self:stretch}
+.desktop-window .xaml-648{background:White;border-radius:10px;padding:18px;margin:0px 0px 18px 0px}
+.desktop-window .xaml-649{}
+.desktop-window .xaml-650{font-size:18px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-651{font-size:11px;color:#64748B;white-space:pre-wrap;margin:3px 0px 10px 0px}
+.desktop-window .xaml-652{;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto}
+.desktop-window .xaml-653{}
+.desktop-window .xaml-654{}
+.desktop-window .xaml-655{}
+.desktop-window .xaml-656{}
+.desktop-window .xaml-657{}
+.desktop-window .xaml-658{grid-column:1;margin:0px 4px 0px 0px}
+.desktop-window .xaml-659{grid-column:2;margin:0px 4px}
+.desktop-window .xaml-660{grid-column:3;margin:0px 4px}
+.desktop-window .xaml-661{grid-column:4;margin:0px 0px 0px 4px}
+.desktop-window .xaml-662{min-height:100px;max-height:170px;margin:8px 0px 0px 0px}
+.desktop-window .xaml-663{}
+.desktop-window .xaml-664{}
+.desktop-window .xaml-665{width:150px}
+.desktop-window .xaml-666{width:130px}
+.desktop-window .xaml-667{width:100px}
+.desktop-window .xaml-668{margin:0px 0px 18px 0px;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+.desktop-window .xaml-669{}
+.desktop-window .xaml-670{}
+.desktop-window .xaml-671{}
+.desktop-window .xaml-672{grid-column:1;background:White;border-radius:10px;padding:18px;margin:0px 8px 0px 0px}
+.desktop-window .xaml-673{}
+.desktop-window .xaml-674{font-size:17px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-675{font-size:11px;color:#64748B;margin:3px 0px 12px 0px}
+.desktop-window .xaml-676{margin:8px 0px 10px 0px}
+.desktop-window .xaml-677{flex-direction:row;align-self:flex-end;justify-self:end;margin:0px 0px 8px 0px}
+.desktop-window .xaml-678{margin:0px 8px 0px 0px}
+.desktop-window .xaml-679{background:#64748B}
+.desktop-window .xaml-680{min-height:230px;max-height:290px}
+.desktop-window .xaml-681{}
+.desktop-window .xaml-682{width:150px}
+.desktop-window .xaml-683{}
+.desktop-window .xaml-684{width:110px}
+.desktop-window .xaml-685{width:90px}
+.desktop-window .xaml-686{font-size:12px;font-weight:600;margin:12px 0px 0px 0px}
+.desktop-window .xaml-687{}
+.desktop-window .xaml-688{flex-direction:row}
+.desktop-window .xaml-689{margin:0px 8px 0px 0px}
+.desktop-window .xaml-690{background:#9B3A3A}
+.desktop-window .xaml-691{grid-column:2;background:White;border-radius:10px;padding:18px;margin:0px 0px 0px 8px}
+.desktop-window .xaml-692{}
+.desktop-window .xaml-693{font-size:17px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-694{font-size:11px;color:#64748B;margin:3px 0px 10px 0px}
+.desktop-window .xaml-695{font-size:12px;font-weight:600}
+.desktop-window .xaml-696{}
+.desktop-window .xaml-697{font-size:12px;font-weight:600}
+.desktop-window .xaml-698{}
+.desktop-window .xaml-699{font-size:12px;font-weight:600}
+.desktop-window .xaml-700{}
+.desktop-window .xaml-701{align-self:stretch;justify-self:stretch}
+.desktop-window .xaml-702{;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+.desktop-window .xaml-703{}
+.desktop-window .xaml-704{}
+.desktop-window .xaml-705{}
+.desktop-window .xaml-706{grid-column:1;background:White;border-radius:10px;padding:18px;margin:0px 8px 0px 0px}
+.desktop-window .xaml-707{}
+.desktop-window .xaml-708{font-size:17px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-709{font-size:11px;color:#64748B;margin:3px 0px 12px 0px}
+.desktop-window .xaml-710{min-height:230px;max-height:300px}
+.desktop-window .xaml-711{}
+.desktop-window .xaml-712{width:100px}
+.desktop-window .xaml-713{width:130px}
+.desktop-window .xaml-714{width:90px}
+.desktop-window .xaml-715{width:120px}
+.desktop-window .xaml-716{width:125px}
+.desktop-window .xaml-717{width:120px}
+.desktop-window .xaml-718{width:140px}
+.desktop-window .xaml-719{width:180px}
+.desktop-window .xaml-720{width:130px}
+.desktop-window .xaml-721{width:180px}
+.desktop-window .xaml-722{grid-column:2;background:White;border-radius:10px;padding:18px;margin:0px 0px 0px 8px}
+.desktop-window .xaml-723{}
+.desktop-window .xaml-724{font-size:17px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-725{font-size:11px;color:#64748B;margin:3px 0px 10px 0px}
+.desktop-window .xaml-726{font-size:12px;font-weight:600}
+.desktop-window .xaml-727{}
+.desktop-window .xaml-728{font-size:12px;font-weight:600}
+.desktop-window .xaml-729{}
+.desktop-window .xaml-730{font-size:12px;font-weight:600}
+.desktop-window .xaml-731{}
+.desktop-window .xaml-732{font-size:12px;font-weight:600}
+.desktop-window .xaml-733{}
+.desktop-window .xaml-734{font-size:12px;font-weight:600}
+.desktop-window .xaml-735{}
+.desktop-window .xaml-736{font-size:12px;font-weight:600}
+.desktop-window .xaml-737{}
+.desktop-window .xaml-738{font-size:11px;color:#6B7280;white-space:pre-wrap}
+.desktop-window .xaml-739{font-size:12px;font-weight:600}
+.desktop-window .xaml-740{}
+.desktop-window .xaml-741{font-size:12px;font-weight:600}
+.desktop-window .xaml-742{}
+.desktop-window .xaml-743{align-self:stretch;justify-self:stretch}
+.desktop-window .xaml-744{margin:18px 0px 0px 0px;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+.desktop-window .xaml-745{}
+.desktop-window .xaml-746{}
+.desktop-window .xaml-747{}
+.desktop-window .xaml-748{grid-column:1;background:White;border-radius:10px;padding:18px;margin:0px 8px 0px 0px}
+.desktop-window .xaml-749{}
+.desktop-window .xaml-750{font-size:17px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-751{font-size:11px;color:#64748B;margin:3px 0px 12px 0px}
+.desktop-window .xaml-752{min-height:170px;max-height:240px}
+.desktop-window .xaml-753{}
+.desktop-window .xaml-754{width:130px}
+.desktop-window .xaml-755{}
+.desktop-window .xaml-756{width:120px}
+.desktop-window .xaml-757{grid-column:2;background:White;border-radius:10px;padding:18px;margin:0px 0px 0px 8px}
+.desktop-window .xaml-758{}
+.desktop-window .xaml-759{font-size:17px;font-weight:700;color:#1F2937}
+.desktop-window .xaml-760{font-size:11px;color:#64748B;margin:3px 0px 10px 0px}
+.desktop-window .xaml-761{font-size:12px;font-weight:600}
+.desktop-window .xaml-762{font-size:10px;color:#64748B;overflow:hidden;text-overflow:ellipsis;margin:4px 0px 8px 0px}
+.desktop-window .xaml-763{font-size:12px;font-weight:600}
+.desktop-window .xaml-764{}
+.desktop-window .xaml-765{font-size:12px;font-weight:600}
+.desktop-window .xaml-766{}
+.desktop-window .xaml-767{align-self:stretch;justify-self:stretch}
+.desktop-window .xaml-768{background:White;border-radius:10px;padding:12px;margin:18px 0px 0px 0px}
+.desktop-window .xaml-769{color:#64748B;font-size:12px;white-space:pre-wrap}

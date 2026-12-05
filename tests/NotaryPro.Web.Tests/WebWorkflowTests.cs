@@ -1,0 +1,235 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace NotaryPro.Web.Tests;
+
+// These are real HTTP-to-Application-to-encrypted-SQLite tests, not mocked repositories.
+public sealed class WebWorkflowTests
+{
+    private const string Passphrase = "Synthetic-web-test-passphrase-2026";
+    private const string SetupToken = "synthetic-only-bootstrap-token-for-tests-00000001";
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task FilesAndBothLedgersPersistAcrossHostRestart_WithEncryptedStorage()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ComptaOPN-Web-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "office.db");
+        Guid fileId;
+        try
+        {
+            using (var factory = new OfficeFactory(path))
+            using (var client = factory.Browser())
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/workspace", Token)).StatusCode);
+                await Unlock(client);
+                var initial = await Read(client, "/api/workspace");
+                Assert.Empty(initial.GetProperty("files").EnumerateArray());
+                Assert.Equal("0", initial.GetProperty("opn").GetProperty("balanceCentimes").GetString());
+                var file = await Write(client, "/api/files", new { reference = "SYN-WEB-001", title = "Synthetic test file", openedOn = "2026-12-05" }, HttpStatusCode.Created);
+                fileId = file.GetProperty("id").GetGuid();
+                Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/files",
+                    new { reference = "SYN-WEB-001", title = "Duplicate synthetic file", openedOn = "2026-12-05" }, Token)).StatusCode);
+
+                var receipt = await Write(client, "/api/ledgers/OPN", Entry("Receipt", "100.25"));
+                var receiptId = receipt.GetProperty("id").GetGuid();
+                Assert.Equal("PendingEvidence", receipt.GetProperty("status").GetString());
+                Assert.Equal("0", (await Read(client, "/api/ledgers/OPN")).GetProperty("balanceCentimes").GetString());
+                Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync($"/api/ledgers/SDC/{receiptId}/post",
+                    new { evidenceReference = "SYN-WRONG-ACCOUNT" }, Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/ledgers/OPN/{receiptId}/post",
+                    new { evidenceReference = " " }, Token)).StatusCode);
+                await Write(client, $"/api/ledgers/OPN/{receiptId}/post", new { evidenceReference = "SYN-EVIDENCE-OPN" });
+                Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/api/ledgers/OPN/{receiptId}/post",
+                    new { evidenceReference = "SYN-REPEATED" }, Token)).StatusCode);
+                var payment = await Write(client, "/api/ledgers/OPN", Entry("Disbursement", "20.10"));
+                await Write(client, $"/api/ledgers/OPN/{payment.GetProperty("id").GetGuid()}/post", new { evidenceReference = "SYN-PAYMENT" });
+                var sdc = await Write(client, "/api/ledgers/SDC", Entry("Receipt", "500.01"));
+                await Write(client, $"/api/ledgers/SDC/{sdc.GetProperty("id").GetGuid()}/post", new { evidenceReference = "SYN-EVIDENCE-SDC" });
+                await Write(client, $"/api/files/{fileId}/close", new { });
+                Assert.Equal("8015", (await Read(client, "/api/ledgers/OPN")).GetProperty("balanceCentimes").GetString());
+                Assert.Equal("50001", (await Read(client, "/api/ledgers/SDC")).GetProperty("balanceCentimes").GetString());
+            }
+
+            // A new process-equivalent host has no live DbContext, database session or browser cookies.
+            using (var factory = new OfficeFactory(path))
+            using (var client = factory.Browser())
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/files", Token)).StatusCode);
+                await Unlock(client);
+                var workspace = await Read(client, "/api/workspace");
+                var savedFile = Assert.Single(workspace.GetProperty("files").EnumerateArray());
+                Assert.Equal(fileId, savedFile.GetProperty("id").GetGuid());
+                Assert.Equal("Closed", savedFile.GetProperty("status").GetString());
+                Assert.Equal("8015", workspace.GetProperty("opn").GetProperty("balanceCentimes").GetString());
+                Assert.Equal("50001", workspace.GetProperty("sdc").GetProperty("balanceCentimes").GetString());
+                await Write(client, $"/api/files/{fileId}/archive", new { });
+                Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/session/logout", null, Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/workspace", Token)).StatusCode);
+            }
+            var bytes = await File.ReadAllBytesAsync(path, Token);
+            Assert.False(bytes.AsSpan(0, 16).SequenceEqual(Encoding.ASCII.GetBytes("SQLite format 3\0")));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task RejectsMissingBootstrap_WrongPassword_CrossSiteRequests_AndInvalidAmounts()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ComptaOPN-Web-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "office.db");
+        try
+        {
+            using var factory = new OfficeFactory(path);
+            using var client = factory.Browser();
+            var session = await Read(client, "/api/session");
+            Assert.True(session.GetProperty("requiresSetup").GetBoolean());
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/session/unlock",
+                new { passphrase = Passphrase }, Token)).StatusCode);
+            Assert.False(File.Exists(path));
+            using (var noHeader = factory.CreateClient())
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, (await noHeader.PostAsJsonAsync("/api/session/unlock",
+                    new { passphrase = Passphrase, setupToken = SetupToken }, Token)).StatusCode);
+            }
+            await Unlock(client);
+            using (var anotherBrowser = factory.Browser())
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, (await anotherBrowser.PostAsJsonAsync("/api/session/unlock",
+                    new { passphrase = "Synthetic-wrong-password" }, Token)).StatusCode);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await anotherBrowser.GetAsync("/api/workspace", Token)).StatusCode);
+            }
+            using (var crossSite = new HttpRequestMessage(HttpMethod.Post, "/api/ledgers/OPN"))
+            {
+                crossSite.Headers.Add("Origin", "https://unrelated.invalid");
+                crossSite.Content = JsonContent.Create(Entry("Receipt", "10.00"));
+                Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(crossSite, Token)).StatusCode);
+            }
+            foreach (var amount in new[] { "-1", "0", "1.001", "1e3", "9000000000000000000" })
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/ledgers/OPN", Entry("Receipt", amount), Token)).StatusCode);
+            }
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/ledgers/SDC", Entry("Undefined", "1"), Token)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/ledgers/UNKNOWN", Token)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/ledgers/OPN",
+                new { direction = "Receipt", amountInDinars = "10", occurredOn = "0001-01-01" }, Token)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/not-an-endpoint", Token)).StatusCode);
+            Assert.Equal("0", (await Read(client, "/api/ledgers/OPN")).GetProperty("balanceCentimes").GetString());
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task DesktopBridgeUsesTheSharedCommands_RejectsReadonlyAndStaleState_AndKeepsBrowserInputsSeparate()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ComptaOPN-Desktop-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            using var factory = new OfficeFactory(Path.Combine(directory, "office.db"));
+            using var client = factory.Browser();
+            await Unlock(client);
+            var state = await Read(client, "/api/desktop/state");
+            Assert.False(state.GetProperty("parityVerified").GetBoolean());
+            Assert.Equal(48, state.GetProperty("commands").EnumerateObject().Count());
+            Assert.False(state.GetProperty("commands").GetProperty("PrintPromoterPaymentReportCommand").GetBoolean());
+            var revision = state.GetProperty("revision").GetInt64();
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/desktop/action", new
+            {
+                revision, inputs = new { OpnBalanceText = "999999.99" }, command = (string?)null
+            }, Token)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/desktop/action", new
+            {
+                revision = -1, inputs = new { NewFileTitle = "stale" }, command = "CreateFileCommand"
+            }, Token)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/desktop/action", new
+            {
+                revision, inputs = new { }, command = "PrintPromoterPaymentReportCommand"
+            }, Token)).StatusCode);
+            state = await Write(client, "/api/desktop/action", new
+            {
+                revision, inputs = new { NewFileReference = "SYN-SHARED-001", NewFileTitle = "Synthetic shared-VM file", NewFileDate = "2026-12-05T00:00:00" },
+                command = "CreateFileCommand"
+            });
+            Assert.Single(state.GetProperty("values").GetProperty("Files").EnumerateArray());
+            state = await Write(client, "/api/desktop/action", new
+            {
+                revision = state.GetProperty("revision").GetInt64(),
+                inputs = new { OpnAmountText = "100.25", OpnDate = "2026-12-05T00:00:00", SelectedOpnDirection = "Receipt", OpnReference = "SYN-SHARED-OPN" },
+                command = "RegisterOpnEntryCommand"
+            });
+            Assert.Equal("0,00", state.GetProperty("values").GetProperty("OpnBalanceText").GetString());
+            var entry = Assert.Single(state.GetProperty("values").GetProperty("OpnEntries").EnumerateArray());
+            state = await Write(client, "/api/desktop/action", new
+            {
+                revision = state.GetProperty("revision").GetInt64(),
+                inputs = new { SelectedOpnEntryId = entry.GetProperty("id").GetGuid(), OpnEvidenceReference = "SYN-SHARED-EVIDENCE" },
+                command = "PostSelectedOpnEntryCommand"
+            });
+            Assert.Equal("100,25", state.GetProperty("values").GetProperty("OpnBalanceText").GetString());
+            Assert.Equal("0,00", state.GetProperty("values").GetProperty("SdcBalanceText").GetString());
+            Assert.False(state.GetProperty("commands").GetProperty("PostSelectedOpnEntryCommand").GetBoolean());
+            state = await Write(client, "/api/desktop/action", new
+            {
+                revision = state.GetProperty("revision").GetInt64(),
+                inputs = new { NewFileTitle = "Synthetic unsaved presentation input" }, command = (string?)null
+            });
+            using var secondBrowser = factory.Browser();
+            await Unlock(secondBrowser);
+            var other = await Read(secondBrowser, "/api/desktop/state");
+            Assert.Equal(string.Empty, other.GetProperty("values").GetProperty("NewFileTitle").GetString());
+            Assert.Equal("100,25", other.GetProperty("values").GetProperty("OpnBalanceText").GetString());
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    private static object Entry(string direction, string amount) => new
+    {
+        direction, amountInDinars = amount, occurredOn = "2026-12-05", reference = "SYN-WEB-LEDGER"
+    };
+
+    private static async Task Unlock(HttpClient client)
+    {
+        _ = await Write(client, "/api/session/unlock", new { passphrase = Passphrase, setupToken = SetupToken });
+    }
+
+    private static async Task<JsonElement> Read(HttpClient client, string path)
+    {
+        using var response = await client.GetAsync(path, Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+    }
+
+    private static async Task<JsonElement> Write(HttpClient client, string path, object payload, HttpStatusCode expected = HttpStatusCode.OK)
+    {
+        using var response = await client.PostAsJsonAsync(path, payload, Token);
+        Assert.Equal(expected, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+    }
+
+    private sealed class OfficeFactory(string path) : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+            builder.UseEnvironment("Development").ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ComptaOPN:DatabasePath"] = path,
+                    ["ComptaOPN:SetupToken"] = SetupToken
+                }));
+
+        public HttpClient Browser()
+        {
+            var client = CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
+            client.DefaultRequestHeaders.Add("X-ComptaOPN", "1");
+            return client;
+        }
+    }
+}

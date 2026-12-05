@@ -1,0 +1,14 @@
+{
+  "accepted": false,
+  "gates": {
+    "windowsBuildAndStartupVerified": false,
+    "webBackendBuildVerified": false,
+    "encryptedStorageAndRestartVerified": false,
+    "allWorkflowDifferentialTestsPassed": false,
+    "visualComparisonAgainstWindowsApproved": false,
+    "backupEquivalentVerified": false,
+    "restoreEquivalentVerified": false,
+    "printingEquivalentVerified": false
+  },
+  "note": "Source inventory and shared command bodies are not proof of Windows UI/behavior parity. No acceptance evidence has been produced in this environment."
+}

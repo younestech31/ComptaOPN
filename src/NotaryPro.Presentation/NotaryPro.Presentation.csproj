@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../NotaryPro.Application/NotaryPro.Application.csproj" />
+    <!-- One canonical ViewModel source for Windows and web, not a copied implementation. -->
+    <Compile Include="../NotaryPro.Desktop/ViewModels/*.cs" Link="ViewModels/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

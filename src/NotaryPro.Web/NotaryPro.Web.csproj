@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>NotaryPro.Web</AssemblyName>
+    <RootNamespace>NotaryPro.Web</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../web/src/generated/desktop-contract.json" LogicalName="DesktopContract.json" />
+    <ProjectReference Include="../NotaryPro.Presentation/NotaryPro.Presentation.csproj" />
+    <ProjectReference Include="../NotaryPro.Application/NotaryPro.Application.csproj" />
+    <ProjectReference Include="../NotaryPro.Infrastructure/NotaryPro.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

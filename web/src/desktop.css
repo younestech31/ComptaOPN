@@ -1,0 +1,135 @@
+/* Native WPF layout primitives. Source-specific values are generated from XAML. */
+.desktop-window {
+  font:
+    12px "Segoe UI",
+    Arial,
+    sans-serif;
+  color: #000;
+  direction: rtl;
+  min-width: 1080px;
+  height: calc(100dvh - 118px);
+  min-height: 720px;
+  background: #f3f5f8;
+}
+.desktop-window * {
+  box-sizing: border-box;
+}
+.wpf-Window {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+.wpf-Window > .wpf-Grid {
+  height: 100%;
+}
+.wpf-StackPanel > * {
+  flex-shrink: 0;
+}
+.wpf-Grid,
+.wpf-UniformGrid {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+.wpf-StackPanel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+}
+.wpf-Border {
+  border: 0 solid transparent;
+  min-width: 0;
+}
+.wpf-ScrollViewer {
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+}
+.wpf-DockPanel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.wpf-TextBlock {
+  white-space: pre;
+  line-height: normal;
+  min-width: 0;
+}
+.desktop-window .wpf-TextBox,
+.desktop-window .wpf-DatePicker,
+.desktop-window .wpf-ComboBox {
+  width: 100%;
+  min-width: 0;
+  font-family: inherit;
+  border: 1px solid #d8dee8;
+  background: #fff;
+  color: #1f2937;
+  border-radius: 0;
+}
+.wpf-DatePicker {
+  font-size: 12px;
+}
+.desktop-window .wpf-Button {
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: center;
+  border-style: solid;
+  line-height: normal;
+  white-space: nowrap;
+}
+.desktop-window button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.desktop-window input:focus-visible,
+.desktop-window select:focus-visible,
+.desktop-window button:focus-visible,
+.desktop-window tr:focus-visible {
+  outline: 2px solid #b68a4b;
+  outline-offset: 1px;
+}
+.wpf-DataGrid {
+  overflow: auto;
+  min-width: 0;
+  background: white;
+}
+.wpf-DataGrid table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+  white-space: nowrap;
+  font-size: 12px;
+  direction: rtl;
+  text-align: right;
+}
+.wpf-DataGrid th {
+  height: 38px;
+  background: #edf0f4;
+  font-weight: 600;
+  border-bottom: 1px solid #dfe5ec;
+  padding: 0 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wpf-DataGrid td {
+  height: 38px;
+  padding: 0 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid #edf0f4;
+}
+.wpf-DataGrid tr:nth-child(even) {
+  background: #f8fafc;
+}
+.wpf-DataGrid tr[aria-selected] {
+  cursor: pointer;
+}
+.wpf-DataGrid tr.wpf-selected {
+  background: #cfe0f3;
+  color: #183351;
+}
+.wpf-DockPanel > .wpf-StackPanel:first-child {
+  flex: 1;
+}

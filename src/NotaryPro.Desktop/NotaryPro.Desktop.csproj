@@ -8,6 +8,8 @@
     <RootNamespace>NotaryPro.Desktop</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="ViewModels/*.cs" />
+    <ProjectReference Include="../NotaryPro.Presentation/NotaryPro.Presentation.csproj" />
     <ProjectReference Include="..\NotaryPro.Application\NotaryPro.Application.csproj" />
     <ProjectReference Include="..\NotaryPro.Domain\NotaryPro.Domain.csproj" />
     <ProjectReference Include="..\NotaryPro.Infrastructure\NotaryPro.Infrastructure.csproj" />

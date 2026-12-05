@@ -159,7 +159,7 @@ public partial class App : System.Windows.Application
             var viewModel = new MainWindowViewModel(
                 workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger,
                 partyFileRoles, incomingLoanCheques, officeDeposits, taxVerifications, depositSettlements,
-                promoterPaymentEligibility, promoterPaymentBatches, promoterPaymentCheques);
+                promoterPaymentEligibility, promoterPaymentBatches, promoterPaymentCheques, new WpfWorkspacePlatform());
 
             await viewModel.InitializeAsync();
 

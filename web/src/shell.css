@@ -1,0 +1,185 @@
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+  font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+  color: #1f2937;
+  background: #f3f5f8;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+.verification-banner {
+  box-sizing: border-box;
+  min-height: 118px;
+  padding: 15px 24px;
+  background: #fff0d8;
+  border-bottom: 2px solid #b68a4b;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  line-height: 1.7;
+  font-size: 12px;
+  position: relative;
+  z-index: 1;
+}
+.verification-banner strong {
+  color: #7a4b00;
+}
+.verification-banner p {
+  margin: 5px 0;
+  color: #735b3a;
+  max-width: 950px;
+}
+.shell-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.shell-actions button,
+.password-actions button,
+.setup-message button {
+  background: #203a5c;
+  color: #fff;
+  border: 0;
+  padding: 10px 14px;
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.shell-actions button:disabled,
+.password-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.parity-audit {
+  padding: 22px 30px;
+  border-bottom: 1px solid #dae0e9;
+  background: white;
+  font-size: 13px;
+  line-height: 1.9;
+}
+.parity-audit h2 {
+  font-size: 18px;
+}
+.parity-audit code {
+  overflow-wrap: anywhere;
+}
+.connection-error {
+  margin: 20px;
+  padding: 18px 22px;
+  background: #fff0ee;
+  color: #923d33;
+  border: 1px solid #edcdc7;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.connection-error p {
+  margin: 5px 0;
+}
+.setup-message {
+  max-width: 650px;
+  margin: 50px auto;
+  padding: 26px;
+  background: #fff;
+  line-height: 1.9;
+  border: 1px solid #e1e5eb;
+}
+.setup-message h1 {
+  font-size: 22px;
+  color: #203a5c;
+}
+.setup-message code {
+  display: block;
+  text-align: left;
+  background: #f3f5f8;
+  padding: 16px;
+}
+.password-window {
+  width: 470px;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
+  margin: 45px auto;
+  background: #f7f8fa;
+  border: 1px solid #d8dee8;
+  padding: 26px;
+  box-shadow: 0 12px 45px #203a5c14;
+}
+.password-window h1 {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+.password-window p {
+  font-size: 12px;
+  color: #4b5563;
+  line-height: 1.8;
+}
+.password-window label {
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+  gap: 6px;
+}
+.password-window input {
+  direction: ltr;
+  height: 36px;
+  padding: 8px;
+  font-size: 15px;
+  border: 1px solid #d8dee8;
+  box-sizing: border-box;
+  width: 100%;
+  background: #fff;
+}
+.password-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.password-actions button {
+  min-height: 36px;
+}
+.loading {
+  text-align: center;
+  font-size: 13px;
+  color: #66768a;
+  margin: 25px;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid #b68a4b;
+  outline-offset: 2px;
+}
+@media (max-width: 800px) {
+  .verification-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 14px 16px;
+    gap: 10px;
+  }
+  .shell-actions {
+    flex-shrink: 1;
+  }
+  .verification-banner p {
+    font-size: 11px;
+  }
+  .parity-audit {
+    padding: 18px;
+  }
+  .setup-message {
+    margin: 25px 16px;
+  }
+  .desktop-window {
+    height: 900px;
+  }
+}

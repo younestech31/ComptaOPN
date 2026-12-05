@@ -40,3 +40,13 @@ secrets.json
 appsettings.*.json
 !appsettings.json
 !appsettings.example.json
+
+# Repository-local SDK, package caches and web build output
+.dotnet/
+.nuget/
+.tools/
+node_modules/
+src/NotaryPro.Web/wwwroot/
+web/dist/
+web/playwright-report/
+web/test-results/

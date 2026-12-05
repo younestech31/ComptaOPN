@@ -1,0 +1,54 @@
+name: Web build and real storage tests
+
+on:
+  push:
+    branches: [main, 'arena/**', 'feat/**']
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'web/**'
+      - 'scripts/**'
+      - 'Directory.*.props'
+      - 'global.json'
+      - '.github/workflows/web-ci.yml'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # same pin as desktop CI
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci --no-audit --no-fund
+      - run: python scripts/generate-desktop-contract.py --check
+      - run: npm --prefix web test
+      - run: npm --prefix web run build
+      # Build only cross-platform projects on Linux, never the WPF solution.
+      - run: dotnet build src/NotaryPro.Web/NotaryPro.Web.csproj --configuration Release
+      - run: dotnet test --project tests/NotaryPro.Domain.Tests/NotaryPro.Domain.Tests.csproj --configuration Release
+      - run: dotnet test --project tests/NotaryPro.Web.Tests/NotaryPro.Web.Tests.csproj --configuration Release
+      - name: Install browser
+        if: runner.os == 'Linux'
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Browser to real C# backend
+        if: runner.os == 'Linux'
+        working-directory: web
+        run: npx playwright test

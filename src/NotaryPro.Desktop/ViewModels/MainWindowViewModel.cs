@@ -1,9 +1,6 @@
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Globalization;
-using System.Windows.Data;
 using System.Windows.Input;
-using NotaryPro.Desktop;
 using NotaryPro.Application.Abstractions;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Application.Workspace.Requests;
@@ -20,7 +17,8 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly IOfficePartyService _partyService;
     private readonly IOpnLedgerService _opnLedger;
     private readonly ISdcLedgerService _sdcLedger;
-    private readonly ICollectionView _filesView;
+    private readonly IWorkspaceFileView _filesView;
+    private readonly IWorkspacePlatform _platform;
     private string _newFileReference = string.Empty;
     private string _newFileTitle = string.Empty;
     private DateTime? _newFileDate = DateTime.Today;
@@ -190,8 +188,10 @@ public sealed class MainWindowViewModel : ObservableObject
         IDepositSettlementService depositSettlementService,
         IPromoterPaymentEligibilityService promoterPaymentEligibilityService,
         IPromoterPaymentBatchService promoterPaymentBatchService,
-        IPromoterPaymentChequeService promoterPaymentChequeService)
+        IPromoterPaymentChequeService promoterPaymentChequeService,
+        IWorkspacePlatform platform)
     {
+        _platform = platform ?? throw new ArgumentNullException(nameof(platform));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
         _opnLedger = opnLedger ?? throw new ArgumentNullException(nameof(opnLedger));
@@ -257,8 +257,7 @@ public sealed class MainWindowViewModel : ObservableObject
         RefreshPromoterPaymentChequeLifecycleCommand = new AsyncRelayCommand(RefreshPromoterPaymentChequeLifecycleAsync);
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
-        _filesView = new ListCollectionView(Files);
-        _filesView.Filter = FilterFile;
+        _filesView = _platform.CreateFilesView(Files, FilterFile);
 
         MovementKindOptions =
         [
@@ -367,7 +366,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<PromoterPaymentBatchLineRow> PromoterPaymentBatchLineRows { get; } = [];
     public ObservableCollection<PromoterPaymentReportLineRow> PromoterPaymentReportLineRows { get; } = [];
     public ObservableCollection<PromoterPaymentChequeEventRow> PromoterPaymentChequeEventRows { get; } = [];
-    public ICollectionView FilesView => _filesView;
+    public object FilesView => _filesView.Items;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
     public IReadOnlyList<ChoiceItem<PaymentMethod>> PaymentMethodOptions { get; }
@@ -2607,7 +2606,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 return Task.CompletedTask;
             }
 
-            var printed = PromoterPaymentReportPrinter.Print(_loadedPromoterPaymentReport);
+            var printed = _platform.PrintPromoterPaymentReport(_loadedPromoterPaymentReport);
             StatusMessage = printed
                 ? "أُرسل التقرير الثابت إلى الطابعة."
                 : "أُلغيت الطباعة؛ بقي التقرير محفوظاً ويمكن إعادة طباعته.";
