@@ -622,7 +622,8 @@
                                 <DataGridTextColumn Header="الأصل (دج)" Binding="{Binding SourceAmountText}" Width="110" />
                                 <DataGridTextColumn Header="التخصيص" Binding="{Binding OriginalAllocatedAmountText}" Width="110" />
                                 <DataGridTextColumn Header="التصحيح" Binding="{Binding CorrectedAmountText}" Width="100" />
-                                <DataGridTextColumn Header="المتبقي المرشح (دج)" Binding="{Binding EligibleAmountText}" Width="130" />
+                                <DataGridTextColumn Header="المحجوز بدفعات معتمدة" Binding="{Binding ReservedAmountText}" Width="125" />
+                                <DataGridTextColumn Header="المتاح حالياً (دج)" Binding="{Binding EligibleAmountText}" Width="130" />
                             </DataGrid.Columns>
                         </DataGrid>
                         <TextBlock Text="عناصر مستبعدة أو تحتاج إلى استكمال الإثبات — لا تدخل في الإجمالي" FontWeight="SemiBold" />
@@ -636,6 +637,61 @@
                                 <DataGridTextColumn Header="سبب الاستبعاد/النقص" Binding="{Binding Reason}" Width="*" />
                             </DataGrid.Columns>
                         </DataGrid>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
+                        <TextBlock Text="مراجعة دفعات المرقين واعتمادها" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="هذه المرحلة تحفظ مسودة تفصيلية وتسمح بإدراج العناصر أو استبعادها أو تأجيلها مع السبب. الاعتماد يحجز فقط المبالغ المدرجة ويمنع استخدامها في دفعة أخرى. لا يصدر شيك في هذه المرحلة." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                        <TextBlock Text="{Binding PromoterBatchSummaryText}" TextWrapping="Wrap" Background="#F1F5F9" Foreground="{StaticResource TextBrush}" Padding="10" Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="إنشاء مسودة من العناصر المؤهلة" Command="{Binding CreatePromoterPaymentBatchDraftCommand}" Margin="0,0,4,0" />
+                            <Button Grid.Column="1" Content="تحديث الدفعات" Command="{Binding RefreshPromoterPaymentBatchesCommand}" Margin="4,0" />
+                            <Button Grid.Column="2" Content="اعتماد الدفعة المحددة" Command="{Binding ApproveSelectedPromoterPaymentBatchCommand}" Margin="4,0,0,0" />
+                        </Grid>
+                        <TextBlock Text="المسودات والدفعات المعتمدة" FontWeight="SemiBold" />
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding PromoterPaymentBatchRows}" SelectedValuePath="Id" SelectedValue="{Binding SelectedPromoterPaymentBatchId, Mode=TwoWay}" MinHeight="100" MaxHeight="170" Margin="0,4,0,8">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="المرقي" Binding="{Binding PromoterName}" Width="*" />
+                                <DataGridTextColumn Header="الفترة" Binding="{Binding PeriodText}" Width="180" />
+                                <DataGridTextColumn Header="المجموع (دج)" Binding="{Binding TotalAmountText}" Width="130" />
+                                <DataGridTextColumn Header="الحالة" Binding="{Binding StatusLabel}" Width="130" />
+                                <DataGridTextColumn Header="العناصر" Binding="{Binding ItemCount}" Width="75" />
+                                <DataGridTextColumn Header="المدرجة" Binding="{Binding IncludedCount}" Width="75" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="عناصر الدفعة المحددة" FontWeight="SemiBold" />
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding PromoterPaymentBatchLineRows}" SelectedValuePath="Id" SelectedValue="{Binding SelectedPromoterPaymentBatchLineId, Mode=TwoWay}" MinHeight="120" MaxHeight="220" Margin="0,4,0,8">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="الزبون" Binding="{Binding ClientName}" Width="150" />
+                                <DataGridTextColumn Header="الملف" Binding="{Binding OfficeFileReference}" Width="110" />
+                                <DataGridTextColumn Header="المصدر" Binding="{Binding SourceTypeLabel}" Width="130" />
+                                <DataGridTextColumn Header="مرجع المصدر" Binding="{Binding SourceReference}" Width="160" />
+                                <DataGridTextColumn Header="المتاح عند المسودة" Binding="{Binding AvailableAmountText}" Width="130" />
+                                <DataGridTextColumn Header="المبلغ المقترح" Binding="{Binding ProposedAmountText}" Width="120" />
+                                <DataGridTextColumn Header="قرار المراجعة" Binding="{Binding DecisionLabel}" Width="110" />
+                                <DataGridTextColumn Header="سبب المراجعة" Binding="{Binding ReviewReason}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="تعديل قرار العنصر المحدد" FontWeight="SemiBold" />
+                        <Grid Margin="0,4,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding PromoterBatchLineDecisionOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedBatchLineDecision}" Margin="0,0,4,0" />
+                            <TextBox Grid.Column="1" Text="{Binding BatchLineAmountText, UpdateSourceTrigger=PropertyChanged}" ToolTip="المبلغ المراد إدراجه (دج)" Margin="4,0" />
+                            <TextBox Grid.Column="2" Text="{Binding BatchLineReviewReason, UpdateSourceTrigger=PropertyChanged}" ToolTip="السبب إلزامي للاستبعاد أو التأجيل أو التخفيض الجزئي" Margin="4,0" />
+                            <Button Grid.Column="3" Content="حفظ قرار المراجعة" Command="{Binding ReviewSelectedPromoterPaymentBatchLineCommand}" Margin="4,0,0,0" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 
