@@ -23,6 +23,7 @@ public sealed class SqlitePromoterPaymentChequeRepository(
                 .Include(item => item.PromoterParty)
                 .Include(item => item.TreasuryAccount)
                 .Include(item => item.Lines)
+                .Include(item => item.DepositNetLines)
                 .SingleOrDefaultAsync(item => item.Id == batchId, token)
                 ?? throw new KeyNotFoundException("The promoter batch does not exist.");
 
@@ -33,10 +34,40 @@ public sealed class SqlitePromoterPaymentChequeRepository(
             var included = batch.Lines
                 .Where(item => item.Decision == PromoterPaymentBatchLineDecision.Included)
                 .ToArray();
+            var includedDepositNetLines = batch.DepositNetLines
+                .Where(item => item.Decision == PromoterPaymentBatchLineDecision.Included)
+                .ToArray();
             var lineTotal = included.Aggregate(
                 0L, (sum, item) => checked(sum + item.ProposedAmountCentimes));
-            if (included.Length == 0 || lineTotal <= 0 || lineTotal != batch.TotalAmountCentimes)
-                throw new InvalidDataException("The approved batch total does not match its included lines.");
+            lineTotal = includedDepositNetLines.Aggregate(
+                lineTotal, (sum, item) => checked(sum + item.ProposedAmountCentimes));
+            if (included.Length + includedDepositNetLines.Length == 0
+                || lineTotal <= 0
+                || lineTotal != batch.TotalAmountCentimes)
+                throw new InvalidDataException("The approved batch total does not match all included allocation and net-deposit lines.");
+
+            if (includedDepositNetLines.Length > 0)
+            {
+                var netLineIds = includedDepositNetLines.Select(item => item.Id).ToArray();
+                var reservedRows = await context.DepositSettlementChequeBatchEvents.AsNoTracking()
+                    .Where(item => item.PromoterPaymentBatchId == batch.Id
+                        && netLineIds.Contains(item.PromoterPaymentBatchLineId)
+                        && item.EventType == DepositSettlementChequeBatchEventType.ConsolidatedIntoPromoterBatch)
+                    .ToListAsync(token);
+                if (reservedRows.Count != includedDepositNetLines.Length
+                    || reservedRows.Select(item => item.PromoterPaymentBatchLineId).Distinct().Count() != includedDepositNetLines.Length
+                    || reservedRows.Any(item => item.PromoterPaymentChequeId is not null))
+                    throw new InvalidDataException("Every included net-deposit line must have exactly one valid batch reservation before cheque issue.");
+
+                foreach (var line in includedDepositNetLines)
+                {
+                    var reserved = reservedRows.SingleOrDefault(item => item.PromoterPaymentBatchLineId == line.Id);
+                    if (reserved is null
+                        || reserved.ChequeId != line.SettlementChequeId
+                        || reserved.Sequence != 1)
+                        throw new InvalidDataException("A net-deposit reservation does not match its approved batch line.");
+                }
+            }
 
             if (batch.TreasuryAccount is null
                 || batch.TreasuryAccount.Code != TreasuryAccountCode.SDC
@@ -197,6 +228,66 @@ public sealed class SqlitePromoterPaymentChequeRepository(
 
             context.PromoterPaymentChequeEvents.Add(ToRecord(chequeEvent));
             await context.SaveChangesAsync(token);
+
+            if (chequeEvent.EventType == PromoterPaymentChequeEventType.Cleared)
+            {
+                var approvedNetLines = await context.PromoterPaymentBatchDepositNetLines.AsNoTracking()
+                    .Where(item => item.BatchId == cheque.BatchId
+                        && item.Decision == PromoterPaymentBatchLineDecision.Included)
+                    .OrderBy(item => item.Id)
+                    .ToListAsync(token);
+
+                if (approvedNetLines.Count > 0)
+                {
+                    var expectedLineIds = approvedNetLines.Select(item => item.Id).ToArray();
+                    var reservationEvents = await context.DepositSettlementChequeBatchEvents.AsNoTracking()
+                        .Where(item => item.PromoterPaymentBatchId == cheque.BatchId
+                            && expectedLineIds.Contains(item.PromoterPaymentBatchLineId)
+                            && item.EventType == DepositSettlementChequeBatchEventType.ConsolidatedIntoPromoterBatch)
+                        .ToDictionaryAsync(item => item.PromoterPaymentBatchLineId, token);
+
+                    if (reservationEvents.Count != approvedNetLines.Count)
+                        throw new InvalidDataException("A cleared promoter cheque has missing or duplicate net-deposit reservation evidence.");
+
+                    var occurredAt = chequeEvent.OccurredAtUtc.ToUnixTimeMilliseconds();
+                    var recordedAt = chequeEvent.RecordedAtUtc.ToUnixTimeMilliseconds();
+                    foreach (var line in approvedNetLines)
+                    {
+                        if (!reservationEvents.TryGetValue(line.Id, out var reservation)
+                            || reservation.ChequeId != line.SettlementChequeId
+                            || reservation.Sequence != 1)
+                            throw new InvalidDataException("A net-deposit reservation does not match the approved promoter batch line.");
+
+                        context.DepositSettlementChequeBatchEvents.Add(new DepositSettlementChequeBatchEventRecord
+                        {
+                            Id = Guid.NewGuid(),
+                            ChequeId = line.SettlementChequeId,
+                            TreasuryAccountId = line.TreasuryAccountId,
+                            Sequence = 2,
+                            EventType = DepositSettlementChequeBatchEventType.PaidThroughPromoterBatch,
+                            OccurredAtUtcUnixMs = occurredAt,
+                            RecordedAtUtcUnixMs = recordedAt,
+                            PromoterPaymentBatchId = cheque.BatchId,
+                            PromoterPaymentBatchLineId = line.Id,
+                            PromoterPaymentChequeId = cheque.Id,
+                            EvidenceReference = chequeEvent.EvidenceReference
+                        });
+                    }
+
+                    await context.SaveChangesAsync(token);
+
+                    var settlementIds = await context.DepositSettlementCheques.AsNoTracking()
+                        .Where(item => expectedLineIds.Contains(item.PromoterPaymentBatchLineId))
+                        .Select(item => item.SettlementId)
+                        .Distinct()
+                        .ToListAsync(token);
+                    foreach (var settlementId in settlementIds)
+                        await DepositSettlementCompletionUpdater.UpdateIfCompletedAsync(context, settlementId, token);
+
+                    await context.SaveChangesAsync(token);
+                }
+            }
+
             await transaction.CommitAsync(token);
         }, cancellationToken);
     }
