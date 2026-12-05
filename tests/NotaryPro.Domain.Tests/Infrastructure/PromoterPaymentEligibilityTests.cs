@@ -314,7 +314,15 @@ public sealed class PromoterPaymentEligibilityTests
                 draft.Id, draftLine.Id, PromoterPaymentBatchLineDecision.Included,
                 Money.FromDinars(75000m).Centimes, "إعادة إدراج بعد اكتمال المراجعة", CancellationToken);
 
+            // A second draft may be created while the first is still pending,
+            // but the same net cheque must be reservable by only one approval.
+            var overlappingDraft = await batchService.CreateDraftAsync(
+                promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+            Assert.Single(overlappingDraft.Lines);
+
             var approved = await batchService.ApproveAsync(draft.Id, CancellationToken);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                batchService.ApproveAsync(overlappingDraft.Id, CancellationToken));
             Assert.Equal(PromoterPaymentBatchStatus.Approved, approved.Status);
             Assert.Equal(Money.FromDinars(75000m).Centimes, approved.TotalAmountCentimes);
             var reservedEvents = await settlementService.ListAsync(CancellationToken);
