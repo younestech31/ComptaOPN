@@ -871,9 +871,9 @@ internal static class SqliteSchemaMigrator
                     CONSTRAINT CK_promoter_payment_batch_lines_review CHECK (
                         (decision = 'Included'
                             AND (proposed_amount_centimes = available_at_draft_centimes
-                                OR length(trim(review_reason)) > 0))
+                                OR COALESCE(length(trim(review_reason)), 0) > 0))
                         OR
-                        (decision IN ('Excluded', 'Deferred') AND length(trim(review_reason)) > 0)
+                        (decision IN ('Excluded', 'Deferred') AND COALESCE(length(trim(review_reason)), 0) > 0)
                     ),
                     FOREIGN KEY (batch_id) REFERENCES promoter_payment_batches(id) ON DELETE RESTRICT,
                     FOREIGN KEY (allocation_entry_id) REFERENCES sdc_client_ledger_entries(id) ON DELETE RESTRICT,
