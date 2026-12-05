@@ -144,7 +144,7 @@ public sealed class WebWorkflowTests
             var revision = state.GetProperty("revision").GetInt64();
             Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/desktop/action", new
             {
-                revision, inputs = new { OpnBalanceText = "999999.99" }, command = (string?)null
+                revision, inputs = new Dictionary<string, object?> { ["OpnBalanceText"] = "999999.99" }, command = (string?)null
             }, Token)).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/desktop/action", new
             {
@@ -210,7 +210,9 @@ public sealed class WebWorkflowTests
 
     private static async Task<JsonElement> Write(HttpClient client, string path, object payload, HttpStatusCode expected = HttpStatusCode.OK)
     {
-        using var response = await client.PostAsJsonAsync(path, payload, Token);
+        // Preserve exact XAML binding keys, as JSON.stringify does in the browser.
+        // HttpClient's default Web naming policy otherwise rewrites anonymous inputs to camelCase.
+        using var response = await client.PostAsJsonAsync(path, payload, new JsonSerializerOptions(), Token);
         Assert.Equal(expected, response.StatusCode);
         return await response.Content.ReadFromJsonAsync<JsonElement>(Token);
     }
