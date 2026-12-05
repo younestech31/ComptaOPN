@@ -344,6 +344,12 @@ public sealed class SqlitePromoterPaymentBatchRepository(
 
             if (total <= 0)
                 throw new InvalidOperationException("An approved batch must have a positive total.");
+
+            // Persist the approval-time line snapshot while the parent is
+            // still Draft; database triggers intentionally forbid line updates
+            // after the batch header transitions to Approved.
+            await context.SaveChangesAsync(token);
+
             batch.TotalAmountCentimes = total;
             batch.Status = PromoterPaymentBatchStatus.Approved;
             batch.ApprovedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
