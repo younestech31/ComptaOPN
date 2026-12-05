@@ -2465,7 +2465,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 line.FundingReference
             }.Where(value => !string.IsNullOrWhiteSpace(value)));
             PromoterPaymentReportLineRows.Add(new PromoterPaymentReportLineRow(
-                line.ClientName,
+                line.ClientName ?? "وديعة",
                 line.OfficeFileReference,
                 line.ProjectReference ?? "—",
                 line.PropertyUnitReference ?? "—",
@@ -2700,7 +2700,7 @@ public sealed class MainWindowViewModel : ObservableObject
                     item.ProjectReference ?? "—",
                     item.PropertyUnitReference ?? "—",
                     item.SourceDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
-                    item.AllocationDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                    item.AllocationDate?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? "—",
                     item.SourceReference,
                     item.FundingReference ?? "—",
                     item.FundingPartyName ?? "—",
