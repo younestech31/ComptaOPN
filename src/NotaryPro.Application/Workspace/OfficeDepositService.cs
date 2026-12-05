@@ -33,6 +33,9 @@ public sealed class OfficeDepositService(
         var deposit = OfficeDeposit.Create(
             accountId, accountCode, officeFileId, depositorPartyId, rightsHolderPartyId,
             beneficiaryPartyId, originalAmount, occurredOn, reference, notes, _clock.UtcNow, sourceLedgerEntryId);
+        if (accountCode == TreasuryAccountCode.SDC && sourceLedgerEntryId is null)
+            throw new InvalidOperationException("A new SDC deposit must be linked to an exact posted SDC receipt before registration.");
+
         await _repository.AddAsync(deposit, cancellationToken);
         return deposit;
     }

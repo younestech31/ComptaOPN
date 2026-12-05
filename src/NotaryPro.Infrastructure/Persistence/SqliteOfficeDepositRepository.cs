@@ -42,6 +42,8 @@ public sealed class SqliteOfficeDepositRepository(
                 .SingleOrDefaultAsync(token);
             if (accountCode is not (TreasuryAccountCode.OPN or TreasuryAccountCode.SDC))
                 throw new InvalidOperationException("The deposit must belong to an active OPN or SDC account.");
+            if (accountCode == TreasuryAccountCode.SDC && deposit.SourceLedgerEntryId is null)
+                throw new InvalidOperationException("A new SDC deposit must be linked to an exact posted SDC receipt before registration.");
 
             if (!await context.OfficeFiles.AsNoTracking().AnyAsync(item => item.Id == deposit.OfficeFileId, token))
                 throw new KeyNotFoundException($"Office file '{deposit.OfficeFileId}' does not exist.");

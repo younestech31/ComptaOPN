@@ -1206,29 +1206,10 @@ internal static class SqliteSchemaMigrator
                 """
                 CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_validate_insert
                 BEFORE INSERT ON office_deposits
-                WHEN NEW.source_ledger_entry_id IS NOT NULL
-                    AND NOT EXISTS (
-                        SELECT 1
-                        FROM ledger_entries AS entry
-                        INNER JOIN treasury_accounts AS account
-                            ON account.id = entry.treasury_account_id
-                        WHERE entry.id = NEW.source_ledger_entry_id
-                            AND entry.treasury_account_id = NEW.treasury_account_id
-                            AND entry.status = 'Posted'
-                            AND entry.direction = 'Receipt'
-                            AND entry.amount_centimes = NEW.original_amount_centimes
-                            AND account.code = 'SDC'
-                    )
-                BEGIN
-                    SELECT RAISE(ABORT, 'Deposit source must be an exact posted SDC receipt.');
-                END;
-                """,
-                """
-                CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_validate_update
-                BEFORE UPDATE OF source_ledger_entry_id ON office_deposits
                 WHEN
-                    (OLD.source_ledger_entry_id IS NOT NULL
-                        AND NEW.source_ledger_entry_id IS NOT OLD.source_ledger_entry_id)
+                    (COALESCE((
+                        SELECT code FROM treasury_accounts WHERE id = NEW.treasury_account_id
+                    ), '') = 'SDC' AND NEW.source_ledger_entry_id IS NULL)
                     OR (NEW.source_ledger_entry_id IS NOT NULL AND NOT EXISTS (
                         SELECT 1
                         FROM ledger_entries AS entry
@@ -1242,7 +1223,32 @@ internal static class SqliteSchemaMigrator
                             AND account.code = 'SDC'
                     ))
                 BEGIN
-                    SELECT RAISE(ABORT, 'A deposit source receipt is immutable and must be an exact posted SDC receipt.');
+                    SELECT RAISE(ABORT, 'A new SDC deposit requires an exact posted SDC receipt as its source.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_validate_update
+                BEFORE UPDATE OF source_ledger_entry_id, treasury_account_id, original_amount_centimes ON office_deposits
+                WHEN
+                    (OLD.source_ledger_entry_id IS NOT NULL
+                        AND NEW.source_ledger_entry_id IS NOT OLD.source_ledger_entry_id)
+                    OR (COALESCE((
+                        SELECT code FROM treasury_accounts WHERE id = NEW.treasury_account_id
+                    ), '') = 'SDC' AND NEW.source_ledger_entry_id IS NULL)
+                    OR (NEW.source_ledger_entry_id IS NOT NULL AND NOT EXISTS (
+                        SELECT 1
+                        FROM ledger_entries AS entry
+                        INNER JOIN treasury_accounts AS account
+                            ON account.id = entry.treasury_account_id
+                        WHERE entry.id = NEW.source_ledger_entry_id
+                            AND entry.treasury_account_id = NEW.treasury_account_id
+                            AND entry.status = 'Posted'
+                            AND entry.direction = 'Receipt'
+                            AND entry.amount_centimes = NEW.original_amount_centimes
+                            AND account.code = 'SDC'
+                    ))
+                BEGIN
+                    SELECT RAISE(ABORT, 'A deposit source receipt is immutable and every new SDC deposit must have an exact source.');
                 END;
                 """,
                 """
