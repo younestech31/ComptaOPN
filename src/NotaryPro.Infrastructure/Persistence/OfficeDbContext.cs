@@ -36,6 +36,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<PromoterPaymentBatchLineRecord> PromoterPaymentBatchLines => Set<PromoterPaymentBatchLineRecord>();
     public DbSet<PromoterPaymentBatchLineEventRecord> PromoterPaymentBatchLineEvents => Set<PromoterPaymentBatchLineEventRecord>();
     public DbSet<PromoterPaymentChequeRecord> PromoterPaymentCheques => Set<PromoterPaymentChequeRecord>();
+    public DbSet<PromoterPaymentChequeEventRecord> PromoterPaymentChequeEvents => Set<PromoterPaymentChequeEventRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -531,6 +532,42 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasDatabaseName("UX_promoter_payment_cheques_batch");
             entity.HasIndex(cheque => new { cheque.TreasuryAccountId, cheque.ChequeNumber }).IsUnique()
                 .HasDatabaseName("UX_promoter_payment_cheques_account_number");
+            entity.HasMany(cheque => cheque.Events).WithOne(item => item.Cheque)
+                .HasForeignKey(item => item.ChequeId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PromoterPaymentChequeEventRecord>(entity =>
+        {
+            entity.ToTable("promoter_payment_cheque_events", table =>
+            {
+                table.HasCheckConstraint("CK_promoter_payment_cheque_events_sequence", "sequence > 0");
+                table.HasCheckConstraint("CK_promoter_payment_cheque_events_type", "event_type IN ('Issued', 'Delivered', 'Cleared', 'Returned', 'Rejected', 'Cancelled')");
+                table.HasCheckConstraint("CK_promoter_payment_cheque_events_payload",
+                    "(event_type = 'Issued' AND evidence_reference IS NULL AND notes IS NULL AND treasury_ledger_entry_id IS NULL) OR (event_type = 'Delivered' AND length(trim(evidence_reference)) > 0 AND treasury_ledger_entry_id IS NULL) OR (event_type = 'Cleared' AND length(trim(evidence_reference)) > 0 AND treasury_ledger_entry_id IS NOT NULL) OR (event_type IN ('Returned', 'Rejected', 'Cancelled') AND length(trim(notes)) > 0 AND treasury_ledger_entry_id IS NULL)");
+            });
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).HasColumnName("id");
+            entity.Property(item => item.ChequeId).HasColumnName("cheque_id").IsRequired();
+            entity.Property(item => item.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(item => item.Sequence).HasColumnName("sequence").IsRequired();
+            entity.Property(item => item.EventType).HasColumnName("event_type")
+                .HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(item => item.OccurredAtUtcUnixMs).HasColumnName("occurred_at_utc_unix_ms").IsRequired();
+            entity.Property(item => item.RecordedAtUtcUnixMs).HasColumnName("recorded_at_utc_unix_ms").IsRequired();
+            entity.Property(item => item.EvidenceReference).HasColumnName("evidence_reference").HasMaxLength(160);
+            entity.Property(item => item.Notes).HasColumnName("notes").HasMaxLength(300);
+            entity.Property(item => item.TreasuryLedgerEntryId).HasColumnName("treasury_ledger_entry_id");
+            entity.HasOne(item => item.TreasuryAccount).WithMany()
+                .HasForeignKey(item => item.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.TreasuryLedgerEntry).WithMany()
+                .HasForeignKey(item => new { item.TreasuryLedgerEntryId, item.TreasuryAccountId })
+                .HasPrincipalKey(entry => new { entry.Id, entry.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.ChequeId, item.Sequence }).IsUnique()
+                .HasDatabaseName("UX_promoter_payment_cheque_events_sequence");
+            entity.HasIndex(item => item.TreasuryLedgerEntryId).IsUnique()
+                .HasFilter("treasury_ledger_entry_id IS NOT NULL")
+                .HasDatabaseName("UX_promoter_payment_cheque_events_ledger_entry");
         });
 
         modelBuilder.Entity<DepositSettlementRecord>(entity =>
@@ -1180,6 +1217,24 @@ public sealed class PromoterPaymentChequeRecord
     public DateOnly ChequeDate { get; set; }
     public long AmountCentimes { get; set; }
     public long IssuedAtUtcUnixMs { get; set; }
+    public ICollection<PromoterPaymentChequeEventRecord> Events { get; set; } = new List<PromoterPaymentChequeEventRecord>();
+}
+
+public sealed class PromoterPaymentChequeEventRecord
+{
+    public Guid Id { get; set; }
+    public Guid ChequeId { get; set; }
+    public PromoterPaymentChequeRecord? Cheque { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public int Sequence { get; set; }
+    public PromoterPaymentChequeEventType EventType { get; set; }
+    public long OccurredAtUtcUnixMs { get; set; }
+    public long RecordedAtUtcUnixMs { get; set; }
+    public string? EvidenceReference { get; set; }
+    public string? Notes { get; set; }
+    public Guid? TreasuryLedgerEntryId { get; set; }
+    public LedgerEntryRecord? TreasuryLedgerEntry { get; set; }
 }
 
 public sealed class DepositSettlementRecord
