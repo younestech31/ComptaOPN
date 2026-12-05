@@ -53,6 +53,15 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                 .Where(item => item.SourceLedgerEntryId.HasValue)
                 .Select(item => item.SourceLedgerEntryId!.Value)
                 .ToArrayAsync(token);
+            var depositSourcesWithAllocations = depositSourceLedgerEntryIds.Length == 0
+                ? new HashSet<Guid>()
+                : (await context.SdcClientLedgerEntries.AsNoTracking()
+                    .Where(item => item.EntryType == SdcClientLedgerEntryType.Allocation
+                        && depositSourceLedgerEntryIds.Contains(item.SourceLedgerEntryId))
+                    .Select(item => item.SourceLedgerEntryId)
+                    .Distinct()
+                    .ToArrayAsync(token))
+                    .ToHashSet();
 
             var allocationRecords = sourceIds.Length == 0
                 ? []
@@ -302,6 +311,10 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                         "شيك الصافي محجوز أو مدفوع من خلال دفعة مرقٍ سابقة.",
                     OfficeDepositStatus.SettlementPrepared when deposit.SourceLedgerEntryId is null =>
                         "الوديعة لا ترتبط بقيد قبض SDC مصدر؛ لا تُحتسب ضمن الأموال المحصلة.",
+                    OfficeDepositStatus.SettlementPrepared
+                        when deposit.SourceLedgerEntryId is Guid sourceId
+                            && depositSourcesWithAllocations.Contains(sourceId) =>
+                        "قيد قبض الوديعة مستخدم مسبقاً في تخصيص زبون؛ يجب معالجة التعارض قبل أهلية الصافي.",
                     OfficeDepositStatus.SettlementPrepared when deposit.OfficeFile is null =>
                         "الوديعة لا ترتبط بملف توثيق صالح.",
                     OfficeDepositStatus.SettlementPrepared =>
