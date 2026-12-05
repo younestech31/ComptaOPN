@@ -221,7 +221,7 @@ public sealed class SqliteOpnLedgerRepositoryTests
             using var verification = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
             using var version = verification.CreateCommand();
             version.CommandText = "PRAGMA user_version;";
-            Assert.Equal(11, Convert.ToInt32(version.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(12, Convert.ToInt32(version.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
             using var accounts = verification.CreateCommand();
             accounts.CommandText = "SELECT COUNT(*) FROM treasury_accounts;";
             Assert.Equal(2L, Convert.ToInt64(accounts.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
