@@ -87,6 +87,9 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 if (available == 0)
                     continue;
 
+                var allocationDate = candidate.AllocationDate
+                    ?? throw new InvalidDataException("An eligible allocation is missing its allocation date.");
+
                 batch.Lines.Add(new PromoterPaymentBatchLineRecord
                 {
                     Id = Guid.NewGuid(),
@@ -104,7 +107,7 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                     ProjectReference = candidate.ProjectReference,
                     PropertyUnitReference = candidate.PropertyUnitReference,
                     SourceDate = candidate.SourceDate,
-                    AllocationDate = candidate.AllocationDate,
+                    AllocationDate = allocationDate,
                     SourceReference = candidate.SourceReference,
                     FundingReference = candidate.FundingReference,
                     FundingPartyName = candidate.FundingPartyName,
