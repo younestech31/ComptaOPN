@@ -250,6 +250,10 @@ public sealed class PromoterPaymentChequeTests
             Assert.Equal(promoter.Id, aggregateCheque.PayeePartyId);
             Assert.Equal(Money.FromDinars(95000m).Centimes, aggregateCheque.AmountCentimes);
             var report = await promoterChequeService.GetReportAsync(approved.Id, CancellationToken);
+            Assert.Equal(Money.FromDinars(95000m).Centimes, report.TotalAmountCentimes);
+            Assert.Equal(
+                report.TotalAmountCentimes,
+                report.Lines.Aggregate(0L, (sum, item) => checked(sum + item.ProposedAmountCentimes)));
             Assert.Equal(2, report.Lines.Count);
             var reportLine = Assert.Single(
                 report.Lines, item => item.SourceType == PromoterPaymentCandidateSourceType.DepositNet);
