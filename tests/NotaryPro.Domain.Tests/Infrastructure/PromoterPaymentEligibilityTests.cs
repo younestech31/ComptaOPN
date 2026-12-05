@@ -304,7 +304,7 @@ public sealed class PromoterPaymentEligibilityTests
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => batchService.ReviewLineAsync(
                 draft.Id, draftLine.Id, PromoterPaymentBatchLineDecision.Included,
                 Money.FromDinars(74999.99m).Centimes, "لا يجوز تجزئة شيك صافي الوديعة", CancellationToken));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => batchService.ReviewLineAsync(
+            await Assert.ThrowsAsync<ArgumentException>(() => batchService.ReviewLineAsync(
                 draft.Id, draftLine.Id, PromoterPaymentBatchLineDecision.Deferred,
                 Money.FromDinars(75000m).Centimes, null, CancellationToken));
             await batchService.ReviewLineAsync(
