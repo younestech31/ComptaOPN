@@ -48,6 +48,11 @@ jobs:
         if: runner.os == 'Windows'
         run: bash scripts/ci-run.sh dotnet build src/NotaryPro.Desktop/NotaryPro.Desktop.csproj --configuration Release
         shell: bash
+      - name: Start actual Windows app through its password dialog
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        shell: bash
+        run: bash scripts/ci-run.sh dotnet run --project tests/NotaryPro.Desktop.Smoke/NotaryPro.Desktop.Smoke.csproj --configuration Release
       - run: bash scripts/ci-run.sh dotnet test --project tests/NotaryPro.Domain.Tests/NotaryPro.Domain.Tests.csproj --configuration Release
         shell: bash
       - run: bash scripts/ci-run.sh dotnet test --project tests/NotaryPro.Web.Tests/NotaryPro.Web.Tests.csproj --configuration Release

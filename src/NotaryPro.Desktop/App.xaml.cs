@@ -165,6 +165,9 @@ public partial class App : System.Windows.Application
 
             var window = new MainWindow(_database!) { DataContext = viewModel };
             MainWindow = window;
+            // The password dialog is the first WPF window and temporarily becomes MainWindow.
+            // Keep explicit shutdown until it has closed and the real workspace is ready.
+            ShutdownMode = ShutdownMode.OnMainWindowClose;
             window.Show();
         }
         catch (Exception exception)
