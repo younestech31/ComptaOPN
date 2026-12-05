@@ -21,4 +21,7 @@ public sealed record PromoterPaymentBatchLineSnapshot(
     long AvailableAtDraftCentimes,
     long ProposedAmountCentimes,
     PromoterPaymentBatchLineDecision Decision,
-    string? ReviewReason);
+    string? ReviewReason,
+    long? CorrectedAtApprovalCentimes,
+    long? ReservedAtApprovalCentimes,
+    long? AvailableAtApprovalCentimes);
