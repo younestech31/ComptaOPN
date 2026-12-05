@@ -221,7 +221,7 @@ public sealed class PromoterPaymentEligibilityTests
     }
 
     [Fact]
-    public async Task NetDepositForPromoter_RemainsBlockedAfterSourceReceiptUntilAggregateBatchFlowExists()
+    public async Task NetDepositForPromoter_BecomesEligibleAfterPostedSourceAndPreparedSettlement_ThenIsReservedByBatch()
     {
         var path = NewDatabasePath();
         try
@@ -259,18 +259,52 @@ public sealed class PromoterPaymentEligibilityTests
                 taxOffice.Id, Money.FromDinars(5000m), null, CancellationToken);
             await settlementService.PrepareAsync(deposit.Id, CancellationToken);
 
-            var result = await new SqlitePromoterPaymentEligibilityRepository(database)
-                .GetCandidatesAsync(promoter.Id,
-                    new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+            var eligibilityService = new PromoterPaymentEligibilityService(
+                new SqlitePromoterPaymentEligibilityRepository(database));
+            var result = await eligibilityService.GetCandidatesAsync(
+                promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
 
-            Assert.Empty(result.EligibleCandidates);
-            Assert.Equal(Money.Zero, result.TotalEligibleAmount);
-            var blocked = Assert.Single(result.BlockedItems);
-            Assert.Equal(PromoterPaymentCandidateSourceType.DepositNet, blocked.SourceType);
-            Assert.Equal(Money.FromDinars(75000m), blocked.Amount);
-            Assert.Contains("محجوباً", blocked.Reason);
-            Assert.Contains("دفعة المرقي", blocked.Reason);
+            var candidate = Assert.Single(result.EligibleCandidates);
+            Assert.Equal(PromoterPaymentCandidateSourceType.DepositNet, candidate.SourceType);
+            Assert.Equal(candidate.Id, candidate.SettlementChequeId);
+            Assert.Equal(deposit.Id, candidate.DepositId);
+            Assert.Equal(sourceReceipt.Id, candidate.SourceLedgerEntryId);
+            Assert.Null(candidate.AllocationDate);
+            Assert.Null(candidate.ClientPartyId);
+            Assert.Null(candidate.ClientName);
+            Assert.Equal(Money.FromDinars(80000m), candidate.SourceAmount);
+            Assert.Equal(Money.FromDinars(5000m), candidate.CorrectedAmount);
+            Assert.Equal(Money.FromDinars(75000m), candidate.EligibleAmount);
+            Assert.Equal(Money.FromDinars(75000m), result.TotalEligibleAmount);
+            Assert.Empty(result.BlockedItems);
             Assert.Equal(sourceReceipt.Id, deposit.SourceLedgerEntryId);
+
+            var batchService = new PromoterPaymentBatchService(
+                eligibilityService, new SqlitePromoterPaymentBatchRepository(database));
+            var draft = await batchService.CreateDraftAsync(
+                promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+            var draftLine = Assert.Single(draft.Lines);
+            Assert.Equal(PromoterPaymentCandidateSourceType.DepositNet, draftLine.SourceType);
+            Assert.Null(draftLine.AllocationEntryId);
+            Assert.Null(draftLine.AllocationDate);
+            Assert.Equal(deposit.Id, draftLine.DepositId);
+            Assert.Equal(candidate.SettlementChequeId, draftLine.SettlementChequeId);
+            Assert.Equal(Money.FromDinars(75000m).Centimes, draftLine.ProposedAmountCentimes);
+
+            var approved = await batchService.ApproveAsync(draft.Id, CancellationToken);
+            Assert.Equal(PromoterPaymentBatchStatus.Approved, approved.Status);
+            Assert.Equal(Money.FromDinars(75000m).Centimes, approved.TotalAmountCentimes);
+            var reservedEvents = await settlementService.ListAsync(CancellationToken);
+            var netChequeSnapshot = Assert.Single(Assert.Single(reservedEvents).Cheques,
+                item => item.Cheque.ChequeType == DepositSettlementChequeType.Net);
+            Assert.Equal(DepositSettlementChequeStatus.ConsolidatedIntoPromoterBatch, netChequeSnapshot.Status);
+
+            var afterApproval = await eligibilityService.GetCandidatesAsync(
+                promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+            Assert.Empty(afterApproval.EligibleCandidates);
+            var nowBlocked = Assert.Single(afterApproval.BlockedItems);
+            Assert.Equal(PromoterPaymentCandidateSourceType.DepositNet, nowBlocked.SourceType);
+            Assert.Contains("محجوز", nowBlocked.Reason);
         }
         finally
         {
