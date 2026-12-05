@@ -43,10 +43,15 @@ public sealed class TaxVerificationTests
             var taxService = new TaxVerificationService(
                 new SqliteOfficeDepositRepository(database), taxRepository, clock);
 
+            var sourceReceipt = await sdcLedger.RegisterPendingAsync(
+                LedgerDirection.Receipt, Money.FromDinars(250000m),
+                new DateOnly(2026, 11, 28), "SYN-TAX-SOURCE-001", null, CancellationToken);
+            await sdcLedger.PostAsync(sourceReceipt.Id, "SYN-TAX-SOURCE-EVIDENCE-001", CancellationToken);
             var deposit = await depositService.RegisterDepositAsync(
                 TreasuryAccountCode.SDC, file.Id, depositor.Id, rightsHolder.Id, beneficiary.Id,
                 Money.FromDinars(250000m), new DateOnly(2026, 11, 28),
-                "SYN-TAX-DEPOSIT-001", "Synthetic deposit awaiting tax document", CancellationToken);
+                "SYN-TAX-DEPOSIT-001", "Synthetic deposit awaiting tax document",
+                CancellationToken, sourceReceipt.Id);
 
             Assert.Equal(OfficeDepositStatus.PendingTaxVerification, deposit.Status);
             Assert.Null(await taxService.GetByDepositIdAsync(deposit.Id, CancellationToken));
@@ -155,10 +160,15 @@ public sealed class TaxVerificationTests
             var taxService = new TaxVerificationService(
                 new SqliteOfficeDepositRepository(database),
                 new SqliteTaxVerificationRepository(database), clock);
+            var sdcLedger = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
+            var sourceReceipt = await sdcLedger.RegisterPendingAsync(
+                LedgerDirection.Receipt, Money.FromDinars(100m),
+                new DateOnly(2026, 12, 2), "SYN-INVALID-TAX-SOURCE", null, CancellationToken);
+            await sdcLedger.PostAsync(sourceReceipt.Id, "SYN-INVALID-TAX-SOURCE-EVIDENCE", CancellationToken);
             var deposit = await deposits.RegisterDepositAsync(
                 TreasuryAccountCode.SDC, file.Id, depositor.Id, rightsHolder.Id, null,
                 Money.FromDinars(100m), new DateOnly(2026, 12, 2),
-                "SYN-INVALID-TAX-DEPOSIT", null, CancellationToken);
+                "SYN-INVALID-TAX-DEPOSIT", null, CancellationToken, sourceReceipt.Id);
 
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
                 taxService.RegisterAsync(
