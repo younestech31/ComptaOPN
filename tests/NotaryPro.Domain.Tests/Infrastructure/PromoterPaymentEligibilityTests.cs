@@ -291,6 +291,13 @@ public sealed class PromoterPaymentEligibilityTests
             Assert.Equal(candidate.SettlementChequeId, draftLine.SettlementChequeId);
             Assert.Equal(Money.FromDinars(75000m).Centimes, draftLine.ProposedAmountCentimes);
 
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => batchService.ReviewLineAsync(
+                draft.Id, draftLine.Id, PromoterPaymentBatchLineDecision.Included,
+                Money.FromDinars(74999.99m).Centimes, "لا يجوز تجزئة شيك صافي الوديعة", CancellationToken));
+            await Assert.ThrowsAsync<ArgumentException>(() => batchService.ReviewLineAsync(
+                draft.Id, draftLine.Id, PromoterPaymentBatchLineDecision.Deferred,
+                Money.FromDinars(75000m).Centimes, null, CancellationToken));
+
             var approved = await batchService.ApproveAsync(draft.Id, CancellationToken);
             Assert.Equal(PromoterPaymentBatchStatus.Approved, approved.Status);
             Assert.Equal(Money.FromDinars(75000m).Centimes, approved.TotalAmountCentimes);
@@ -305,6 +312,27 @@ public sealed class PromoterPaymentEligibilityTests
             var nowBlocked = Assert.Single(afterApproval.BlockedItems);
             Assert.Equal(PromoterPaymentCandidateSourceType.DepositNet, nowBlocked.SourceType);
             Assert.Contains("محجوز", nowBlocked.Reason);
+
+            using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key))
+            {
+                using var updateLine = connection.CreateCommand();
+                updateLine.CommandText = """
+                    UPDATE promoter_payment_batch_deposit_net_lines
+                    SET proposed_amount_centimes = proposed_amount_centimes + 1;
+                    """;
+                Assert.Throws<SqliteException>(() => updateLine.ExecuteNonQuery());
+
+                using var updateReviewEvent = connection.CreateCommand();
+                updateReviewEvent.CommandText = """
+                    UPDATE promoter_payment_batch_deposit_net_line_events
+                    SET reason = 'tamper';
+                    """;
+                Assert.Throws<SqliteException>(() => updateReviewEvent.ExecuteNonQuery());
+
+                using var deleteBatchEvent = connection.CreateCommand();
+                deleteBatchEvent.CommandText = "DELETE FROM deposit_settlement_cheque_batch_events;";
+                Assert.Throws<SqliteException>(() => deleteBatchEvent.ExecuteNonQuery());
+            }
         }
         finally
         {
