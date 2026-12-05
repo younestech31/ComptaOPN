@@ -1,7 +1,7 @@
 {
   "accepted": false,
   "gates": {
-    "windowsBuildAndStartupVerified": false,
+    "windowsBuildAndStartupVerified": true,
     "webBackendBuildVerified": true,
     "encryptedStorageAndRestartVerified": true,
     "allWorkflowDifferentialTestsPassed": false,
@@ -10,11 +10,13 @@
     "restoreEquivalentVerified": false,
     "printingEquivalentVerified": false
   },
-  "note": "Partial CI evidence only: backend builds and 3 real encrypted-SQLite HTTP tests passed on Windows/Linux; restart evidence recreates the host, not a separate OS process. No full Windows/web behavioral or visual acceptance.",
+  "note": "Partial CI evidence: Windows build/startup smoke, backend builds, 3 encrypted-SQLite HTTP tests on Windows/Linux, and 1 Chromium workflow passed. HTTP restart evidence recreates the host, not a separate OS process. Full Windows/web behavioral and visual acceptance remains false.",
   "evidence": {
-    "run": "https://github.com/younestech31/ComptaOPN/actions/runs/47526608192",
-    "commit": "b5320ff",
-    "webBackendBuildVerified": "Release Web build passed on ubuntu-latest and windows-latest. Native WPF build also passed; startup not tested.",
-    "encryptedStorageAndRestartVerified": "All 3 WebWorkflowTests passed on both systems, including OPN/SDC balances after host disposal/recreation, wrong-password rejection and non-plaintext database header. Browser installation failed before the browser workflow."
+    "run": "https://github.com/younestech31/ComptaOPN/actions/runs/47527362913",
+    "commit": "146b07c",
+    "windowsBuildAndStartupVerified": "Release WPF build and CI-only STA smoke ran the real App, submitted the actual password dialog, initialized SQLCipher, opened MainWindow with the real ViewModel, and closed normally.",
+    "webBackendBuildVerified": "Release Web builds passed on ubuntu-24.04 and windows-latest.",
+    "encryptedStorageAndRestartVerified": "All 3 WebWorkflowTests passed on both systems, including OPN/SDC balances after host disposal/recreation, wrong-password rejection and non-plaintext database header.",
+    "browserWorkflow": "Chromium passed file creation, pending SDC registration, evidence/posting and balance, page reload persistence, logout, and explicit disabled native parity gaps. Not a Windows differential test."
   }
 }
