@@ -221,6 +221,7 @@ public sealed class WebWorkflowTests
             builder.UseEnvironment("Development").ConfigureAppConfiguration((_, configuration) =>
                 configuration.AddInMemoryCollection(new Dictionary<string, string?>
                 {
+                    ["Logging:LogLevel:Default"] = "Warning",
                     ["ComptaOPN:DatabasePath"] = path,
                     ["ComptaOPN:SetupToken"] = SetupToken
                 }));
