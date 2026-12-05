@@ -691,6 +691,7 @@
                                 <DataGridTextColumn Header="سبب المراجعة" Binding="{Binding ReviewReason}" Width="*" />
                             </DataGrid.Columns>
                         </DataGrid>
+                        <TextBlock Text="ملاحظة: صافي الوديعة غير قابل للتجزئة في دفعة المرقي؛ يُدرج بكامل قيمة شيك الصافي أو يُستبعد/يؤجل مع السبب. مبلغ الضريبة يبقى في مساره المستقل ولا يدخل شيك المرقي." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <TextBlock Text="تعديل قرار العنصر المحدد" FontWeight="SemiBold" />
                         <Grid Margin="0,4,0,8">
                             <Grid.ColumnDefinitions>
