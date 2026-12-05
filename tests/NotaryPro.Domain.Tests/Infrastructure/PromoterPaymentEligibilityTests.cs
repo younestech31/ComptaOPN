@@ -312,6 +312,20 @@ public sealed class PromoterPaymentEligibilityTests
             var firstLine = Assert.Single(firstDraft.Lines);
             var secondLine = Assert.Single(secondDraft.Lines);
 
+            // The SQLite CHECK must reject a decision that omits its reason,
+            // even when a caller bypasses the application service.
+            using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key))
+            {
+                using var invalidReview = connection.CreateCommand();
+                invalidReview.CommandText = """
+                    UPDATE promoter_payment_batch_lines
+                    SET decision = 'Excluded', review_reason = NULL
+                    WHERE id = $lineId;
+                    """;
+                invalidReview.Parameters.AddWithValue("$lineId", secondLine.Id.ToString("D"));
+                Assert.Throws<SqliteException>(() => invalidReview.ExecuteNonQuery());
+            }
+
             await Assert.ThrowsAsync<ArgumentException>(() => batchService.ReviewLineAsync(
                 firstDraft.Id, firstLine.Id, PromoterPaymentBatchLineDecision.Excluded,
                 firstLine.ProposedAmountCentimes, null, CancellationToken));
