@@ -1682,6 +1682,58 @@ internal static class SqliteSchemaMigrator
                 BEGIN
                     SELECT RAISE(ABORT, 'A promoter cheque must exactly match the complete approved SDC batch payable to its promoter.');
                 END;
+                """,
+                """
+                CREATE TRIGGER TR_sdc_client_ledger_entries_block_deposit_source_allocation_insert
+                BEFORE INSERT ON sdc_client_ledger_entries
+                WHEN NEW.entry_type = 'Allocation'
+                    AND EXISTS (
+                        SELECT 1 FROM office_deposits
+                        WHERE source_ledger_entry_id = NEW.source_ledger_entry_id
+                    )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A deposit source receipt cannot also be allocated to a client.');
+                END;
+                """,
+                """
+                CREATE TRIGGER TR_sdc_client_ledger_entries_block_deposit_source_allocation_update
+                BEFORE UPDATE OF source_ledger_entry_id, entry_type ON sdc_client_ledger_entries
+                WHEN NEW.entry_type = 'Allocation'
+                    AND EXISTS (
+                        SELECT 1 FROM office_deposits
+                        WHERE source_ledger_entry_id = NEW.source_ledger_entry_id
+                    )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A deposit source receipt cannot also be allocated to a client.');
+                END;
+                """,
+                """
+                CREATE TRIGGER TR_office_deposits_reject_preallocated_source_insert
+                BEFORE INSERT ON office_deposits
+                WHEN NEW.source_ledger_entry_id IS NOT NULL
+                    AND EXISTS (
+                        SELECT 1 FROM sdc_client_ledger_entries
+                        WHERE source_ledger_entry_id = NEW.source_ledger_entry_id
+                            AND entry_type = 'Allocation'
+                            AND direction = 'Receipt'
+                    )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A receipt already allocated to a client cannot be linked as an office deposit source.');
+                END;
+                """,
+                """
+                CREATE TRIGGER TR_office_deposits_reject_preallocated_source_update
+                BEFORE UPDATE OF source_ledger_entry_id ON office_deposits
+                WHEN NEW.source_ledger_entry_id IS NOT NULL
+                    AND EXISTS (
+                        SELECT 1 FROM sdc_client_ledger_entries
+                        WHERE source_ledger_entry_id = NEW.source_ledger_entry_id
+                            AND entry_type = 'Allocation'
+                            AND direction = 'Receipt'
+                    )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A receipt already allocated to a client cannot be linked as an office deposit source.');
+                END;
                 """
             ]),
     ];
