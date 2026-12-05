@@ -400,8 +400,8 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                     "AND reserved_before_draft_centimes >= 0 AND available_at_draft_centimes > 0 " +
                     "AND proposed_amount_centimes > 0 AND proposed_amount_centimes <= available_at_draft_centimes");
                 table.HasCheckConstraint("CK_promoter_payment_batch_lines_review",
-                    "(decision = 'Included' AND (proposed_amount_centimes = available_at_draft_centimes OR length(trim(review_reason)) > 0)) " +
-                    "OR (decision IN ('Excluded', 'Deferred') AND length(trim(review_reason)) > 0)");
+                    "(decision = 'Included' AND (proposed_amount_centimes = available_at_draft_centimes OR COALESCE(length(trim(review_reason)), 0) > 0)) " +
+                    "OR (decision IN ('Excluded', 'Deferred') AND COALESCE(length(trim(review_reason)), 0) > 0)");
             });
             entity.HasKey(line => line.Id);
             entity.Property(line => line.Id).HasColumnName("id");
