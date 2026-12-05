@@ -16,6 +16,7 @@ export default function DesktopRenderer({
   change,
   select,
   execute,
+  nativeActions = {},
 }) {
   const values = { ...snapshot.values, ...drafts };
   function binding(node, property, source = values) {
@@ -128,7 +129,8 @@ export default function DesktopRenderer({
     }
     if (type === "Button") {
       const command = node.bindings?.Command?.path;
-      const enabled = command && snapshot.commands[command];
+      const nativeAction = nativeActions[props.Click];
+      const enabled = command ? snapshot.commands[command] : !!nativeAction;
       return (
         <button
           {...common}
@@ -137,11 +139,13 @@ export default function DesktopRenderer({
           data-native-handler={props.Click}
           disabled={busy || !enabled}
           title={
-            !command || snapshot.unverifiedPlatformActions.includes(command)
-              ? "وظيفة نظامية غير مطابقة بعد؛ لا يُدّعى تنفيذها في المتصفح."
-              : props.ToolTip
+            nativeAction
+              ? "نسخة مشفّرة عبر التنزيل؛ تحقق من حفظ الملف على جهازك. مطابقة المنصة غير معتمدة بعد."
+              : !command || snapshot.unverifiedPlatformActions.includes(command)
+                ? "وظيفة نظامية غير مطابقة بعد؛ لا يُدّعى تنفيذها في المتصفح."
+                : props.ToolTip
           }
-          onClick={() => command && execute(command)}
+          onClick={() => (command ? execute(command) : nativeAction?.())}
         >
           {props.Content}
         </button>

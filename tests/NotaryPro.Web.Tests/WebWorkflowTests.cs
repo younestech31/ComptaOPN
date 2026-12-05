@@ -2,7 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Security.Cryptography;
+using NotaryPro.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Xunit;
@@ -189,6 +193,125 @@ public sealed class WebWorkflowTests
             Assert.Equal("100,25", other.GetProperty("values").GetProperty("OpnBalanceText").GetString());
         }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task DownloadedBackupIsEncrypted_HashVerified_AndRestoresTheActualRecords()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ComptaOPN-WebBackup-Test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "office.db");
+            using var factory = new OfficeFactory(path);
+            using var client = factory.Browser();
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/api/backups/download", null, Token)).StatusCode);
+            await Unlock(client);
+            using (var noHeader = factory.CreateClient())
+                Assert.Equal(HttpStatusCode.Forbidden, (await noHeader.PostAsync("/api/backups/download", null, Token)).StatusCode);
+            using (var crossSite = new HttpRequestMessage(HttpMethod.Post, "/api/backups/download"))
+            {
+                crossSite.Headers.Add("Origin", "https://unrelated.invalid");
+                Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(crossSite, Token)).StatusCode);
+            }
+            var file = await Write(client, "/api/files", new { reference = "SYN-BACKUP-001", title = "Synthetic backup file", openedOn = "2026-12-05" }, HttpStatusCode.Created);
+            var opn = await Write(client, "/api/ledgers/OPN", Entry("Receipt", "100.25"));
+            await Write(client, $"/api/ledgers/OPN/{opn.GetProperty("id").GetGuid()}/post", new { evidenceReference = "SYN-BACKUP-OPN" });
+            await Write(client, "/api/ledgers/SDC", Entry("Receipt", "55.01")); // Still pending: must not enter the posted balance.
+
+            using var response = await client.PostAsync("/api/backups/download", null, Token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("application/octet-stream", response.Content.Headers.ContentType?.MediaType);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            var bytes = await response.Content.ReadAsByteArrayAsync(Token);
+            Assert.Equal(bytes.LongLength, response.Content.Headers.ContentLength);
+            Assert.InRange(bytes.LongLength, 1, NotaryPro.Web.WebBackupDownload.MaximumDownloadBytes);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)), Assert.Single(response.Headers.GetValues("X-ComptaOPN-Backup-Sha256")));
+            Assert.Matches(@"^ComptaOPN-backup-\d{8}-\d{6}-[a-f0-9]{32}\.db$", response.Content.Headers.ContentDisposition!.FileName!);
+            Assert.False(bytes.AsSpan(0, 16).SequenceEqual(Encoding.ASCII.GetBytes("SQLite format 3\0")));
+            var staging = Path.Combine(directory, ".web-backup-staging");
+            Assert.Empty(Directory.EnumerateFileSystemEntries(staging));
+
+            var downloaded = Path.Combine(directory, "downloaded.db");
+            await File.WriteAllBytesAsync(downloaded, bytes, Token);
+            Assert.ThrowsAny<Exception>(() =>
+            {
+                using var rejected = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabaseReadOnly(downloaded, "Synthetic-WRONG-backup-key-2026");
+            });
+            var restored = Path.Combine(directory, "restored.db");
+            await SqliteBackupRestoreService.RestoreEncryptedBackupAsync(downloaded, restored, Passphrase, Token);
+            using var restoredFactory = new OfficeFactory(restored);
+            using var restoredBrowser = restoredFactory.Browser();
+            await Unlock(restoredBrowser);
+            var workspace = await Read(restoredBrowser, "/api/workspace");
+            Assert.Equal(file.GetProperty("id").GetGuid(), Assert.Single(workspace.GetProperty("files").EnumerateArray()).GetProperty("id").GetGuid());
+            Assert.Equal("10025", workspace.GetProperty("opn").GetProperty("balanceCentimes").GetString());
+            Assert.Equal("0", workspace.GetProperty("sdc").GetProperty("balanceCentimes").GetString());
+            Assert.Equal("PendingEvidence", Assert.Single(workspace.GetProperty("sdc").GetProperty("entries").EnumerateArray()).GetProperty("status").GetString());
+            // Backup does not mutate live records, and the gate is reusable for a second verified snapshot.
+            using var second = await client.PostAsync("/api/backups/download", null, Token);
+            Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+            Assert.Equal("10025", (await Read(client, "/api/ledgers/OPN")).GetProperty("balanceCentimes").GetString());
+            Assert.Empty(Directory.EnumerateFileSystemEntries(staging));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task BackupGateAndStagingRecoverAfterAbortedAndFailedResponseWrites()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ComptaOPN-Backup-Abort-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            using var factory = new OfficeFactory(Path.Combine(directory, "office.db"));
+            using var client = factory.Browser();
+            await Unlock(client);
+            var backup = factory.Services.GetRequiredService<NotaryPro.Web.WebBackupDownload>();
+            using var abort = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            await using var blocked = new ControlledBackupStream();
+            var context = new DefaultHttpContext { RequestAborted = abort.Token };
+            context.Response.Body = blocked;
+            var inFlight = backup.DownloadAsync(context);
+            try
+            {
+                await blocked.Writing.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+                using var concurrent = await client.PostAsync("/api/backups/download", null, Token);
+                Assert.Equal(HttpStatusCode.Conflict, concurrent.StatusCode);
+                Assert.Single(Directory.EnumerateDirectories(Path.Combine(directory, ".web-backup-staging")));
+            }
+            finally { abort.Cancel(); }
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => inFlight);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(directory, ".web-backup-staging")));
+
+            await using var broken = new ControlledBackupStream { FailWrite = true };
+            broken.Release.TrySetResult();
+            var brokenContext = new DefaultHttpContext { RequestAborted = Token };
+            brokenContext.Response.Body = broken;
+            await Assert.ThrowsAsync<IOException>(() => backup.DownloadAsync(brokenContext));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(directory, ".web-backup-staging")));
+            using var recovered = await client.PostAsync("/api/backups/download", null, Token);
+            Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(directory, ".web-backup-staging")));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    // Only the transport is controlled; database snapshots still use the real encrypted SQLite provider.
+    private sealed class ControlledBackupStream : MemoryStream
+    {
+        public TaskCompletionSource Writing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool FailWrite { get; init; }
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Writing.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            if (FailWrite) throw new IOException("Synthetic response write failure.");
+            await base.WriteAsync(buffer, cancellationToken);
+        }
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
 
     private static object Entry(string direction, string amount) => new

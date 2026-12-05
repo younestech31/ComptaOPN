@@ -183,3 +183,25 @@ select:focus-visible {
     height: 900px;
   }
 }
+
+.backup-dialog {
+  direction: rtl;
+  max-width: min(42rem, 85vw);
+  max-height: 85vh;
+  overflow: auto;
+  border: 1px solid #64748b;
+  border-radius: 10px;
+  padding: 24px;
+  color: #1f2937;
+  line-height: 1.7;
+}
+.backup-dialog::backdrop {
+  background: #0f172a99;
+}
+.backup-dialog button,
+.backup-dialog a {
+  margin: 8px;
+}
+.backup-dialog code {
+  overflow-wrap: anywhere;
+}

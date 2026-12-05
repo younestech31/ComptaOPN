@@ -46,6 +46,7 @@ builder.Services.AddRateLimiter(options =>
 });
 builder.Services.AddSingleton<WebDatabaseSession>();
 builder.Services.AddSingleton<DesktopWorkspaceSessions>();
+builder.Services.AddSingleton<WebBackupDownload>();
 builder.Services.AddSingleton(provider => provider.GetRequiredService<WebDatabaseSession>().Database);
 builder.Services.AddSingleton<SystemClock>();
 builder.Services.AddScoped(provider => new OfficeWorkspaceService(
@@ -136,6 +137,7 @@ app.MapPost("/api/session/logout", async (HttpContext context, DesktopWorkspaceS
 }).RequireAuthorization();
 
 var api = app.MapGroup("/api").RequireAuthorization();
+api.MapPost("/backups/download", (HttpContext context, WebBackupDownload backup) => backup.DownloadAsync(context));
 api.MapGet("/desktop/state", async (HttpContext context, DesktopWorkspaceSessions sessions, CancellationToken token) =>
     Results.Ok(await sessions.DispatchAsync(BrowserId(context.User), null, token)));
 api.MapPost("/desktop/action", async (DesktopAction action, HttpContext context, DesktopWorkspaceSessions sessions, CancellationToken token) =>

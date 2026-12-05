@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 
 test("XAML renderer executes shared C# commands, preserves data on reload, and identifies native parity gaps", async ({
   page,
@@ -22,9 +24,25 @@ test("XAML renderer executes shared C# commands, preserves data on reload, and i
   await expect(
     page.locator('[data-command="PrintPromoterPaymentReportCommand"]'),
   ).toBeDisabled();
-  await expect(
-    page.locator('[data-native-handler="CreateBackup_Click"]'),
-  ).toBeDisabled();
+  const backupButton = page.locator(
+    '[data-native-handler="CreateBackup_Click"]',
+  );
+  await expect(backupButton).toBeEnabled();
+  let backupRequests = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/backups/download")
+      backupRequests++;
+  });
+  await backupButton.click();
+  const backupDialog = page.getByRole("dialog", {
+    name: "تأكيد النسخ الاحتياطي المشفّر",
+  });
+  await expect(backupDialog).toBeVisible();
+  await backupDialog
+    .getByRole("button", { name: "إلغاء", exact: true })
+    .click();
+  await expect(backupDialog).toHaveCount(0);
+  expect(backupRequests).toBe(0);
   await expect(page.locator("[data-table]")).toHaveCount(25);
   await page
     .locator('[data-binding="NewFileReference"]')
@@ -68,6 +86,37 @@ test("XAML renderer executes shared C# commands, preserves data on reload, and i
   await expect(page.locator('[data-table="SdcEntries"]')).toContainText(
     "SYN-BROWSER-EVIDENCE",
   );
+  await backupButton.click();
+  await backupDialog
+    .getByRole("button", { name: "إنشاء النسخة وتجهيز التنزيل" })
+    .click();
+  const downloadLink = backupDialog.getByRole("link", {
+    name: "تنزيل النسخة المتحقق منها",
+  });
+  await expect(downloadLink).toBeVisible();
+  await expect(backupDialog.getByRole("status")).toContainText(
+    "لم يُتحقق من حفظه على القرص",
+  );
+  const hashText = await backupDialog.locator("code").textContent();
+  const downloadPromise = page.waitForEvent("download");
+  await downloadLink.click();
+  const download = await downloadPromise;
+  expect(await download.failure()).toBeNull();
+  expect(download.suggestedFilename()).toMatch(
+    /^ComptaOPN-backup-\d{8}-\d{6}-[a-f0-9]{32}\.db$/,
+  );
+  const savedBytes = await readFile(await download.path());
+  expect(
+    createHash("sha256").update(savedBytes).digest("hex").toUpperCase(),
+  ).toBe(hashText);
+  expect(savedBytes.subarray(0, 16).toString()).not.toBe("SQLite format 3\0");
+  expect(backupRequests).toBe(1);
+  await backupDialog
+    .getByRole("button", { name: "إغلاق", exact: true })
+    .click();
+  await expect(
+    page.locator('[data-display-binding="SdcBalanceText"]'),
+  ).toHaveText("100,25 دج");
   await page.getByRole("button", { name: "تسجيل الخروج" }).click();
   await expect(
     page.getByRole("heading", { name: "قاعدة البيانات المحلية المشفّرة" }),

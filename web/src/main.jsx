@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { request } from "./api.mjs";
 import DesktopRenderer from "./DesktopRenderer.jsx";
+import { receiveEncryptedBackup } from "./backup.mjs";
 import contract from "./generated/desktop-contract.json";
 import "./shell.css";
 
@@ -12,6 +13,19 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [showAudit, setShowAudit] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [backupFile, setBackupFile] = useState(null);
+  const [backupError, setBackupError] = useState("");
+  const backupDialog = useRef(null);
+  useEffect(() => {
+    if (backupOpen) backupDialog.current?.showModal();
+  }, [backupOpen]);
+  useEffect(
+    () => () => {
+      if (backupFile) URL.revokeObjectURL(backupFile.url);
+    },
+    [backupFile],
+  );
   const pending = useRef(false);
   const draftValues = useRef({});
   const revision = useRef(0);
@@ -24,6 +38,8 @@ function App() {
   function failure(e) {
     setError(e.message);
     if (e.status === 401) {
+      setBackupOpen(false);
+      setBackupFile(null);
       setSnapshot(null);
       setSession((current) => ({ ...current, authenticated: false }));
       draftValues.current = {};
@@ -119,12 +135,30 @@ function App() {
     setError("");
     try {
       await request("/api/session/logout", { method: "POST" });
+      setBackupFile(null);
+      setBackupOpen(false);
       setSnapshot(null);
       draftValues.current = {};
       setDrafts({});
       setSession(await request("/api/session"));
     } catch (e) {
       failure(e);
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  async function prepareBackup() {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setBackupError("");
+    try {
+      const file = await receiveEncryptedBackup();
+      setBackupFile({ ...file, url: URL.createObjectURL(file.blob) });
+    } catch (e) {
+      setBackupError(e.message);
+      if (e.status === 401) failure(e);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -140,8 +174,8 @@ function App() {
           </strong>
           <p>
             التخطيط مستخرج من XAML والأوامر تستخدم ViewModel مشتركًا. لم تُنفّذ
-            مقارنة تشغيلية أو بصرية ناجحة، ووظائف النسخ والاستعادة والطباعة غير
-            مكتملة في الويب.
+            مقارنة تشغيلية أو بصرية ناجحة، والنسخ عبر التنزيل لا يثبت حفظ الملف،
+            والاستعادة والطباعة غير مكتملتين في الويب.
           </p>
         </div>
         <div className="shell-actions">
@@ -179,8 +213,9 @@ function App() {
               CI، وليس كل الأوامر أو مقارنة Windows.
             </li>
             <li>
-              الطباعة الأصلية وإنشاء النسخ واستعادتها: غير مطابقة بعد، ولا تُعرض
-              كوظائف ناجحة.
+              النسخ المشفّر مربوط بخدمة Windows مع تنزيل متحقق من بصمته؛ لا يثبت
+              الحفظ على جهاز المستخدم. مطابقة النسخ غير معتمدة، والاستعادة
+              والطباعة غير مكتملتين.
             </li>
             <li>
               نجح بناء C# واختبارات HTTP الثلاثة والتخزين المشفّر وإعادة إنشاء
@@ -295,6 +330,63 @@ function App() {
           جارٍ الاتصال بالخدمات الأصلية…
         </p>
       )}
+      {backupOpen && (
+        <dialog
+          ref={backupDialog}
+          className="backup-dialog"
+          aria-labelledby="backup-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            if (!busy) setBackupOpen(false);
+          }}
+        >
+          <h2 id="backup-title">تأكيد النسخ الاحتياطي المشفّر</h2>
+          <p>
+            سيتم إنشاء نسخة كاملة من قاعدة المكتب، مشفرة بعبارة المرور نفسها
+            التي تفتح بها القاعدة. احتفظ بعبارة المرور؛ لا يمكن فتح النسخة عند
+            فقدها. اختر وسيطًا محليًا أو خارجيًا مصرحًا، ولا تحفظ النسخة في مجلد
+            سحابي أو مشترك عام.
+          </p>
+          <p>
+            فرق المنصة: ينشئ الخادم النسخة ويتحقق منها، ثم يتحقق المتصفح من
+            الحجم وبصمة SHA-256 قبل إتاحة التنزيل. حد التنزيل 64 MiB. لا يمكن
+            للتطبيق التأكد من حفظ الملف فعليًا على جهازك أو منع المتصفح من
+            استبدال ملف سابق؛ اختر اسمًا جديدًا.
+          </p>
+          {backupError && <p role="alert">{backupError}</p>}
+          {backupFile ? (
+            <section aria-label="النسخة المستلمة">
+              <p role="status">
+                استُلمت نسخة مشفّرة وبصمتها مطابقة. نزّل الملف وتحقق يدويًا من
+                حفظه؛ لم يُتحقق من حفظه على القرص.
+              </p>
+              <p>الحجم: {backupFile.sizeBytes} بايت</p>
+              <p>
+                SHA-256: <code dir="ltr">{backupFile.sha256}</code>
+              </p>
+              <a href={backupFile.url} download={backupFile.filename}>
+                تنزيل النسخة المتحقق منها
+              </a>
+            </section>
+          ) : (
+            <button type="button" disabled={busy} onClick={prepareBackup}>
+              {busy
+                ? "جارٍ إنشاء النسخة والتحقق منها…"
+                : "إنشاء النسخة وتجهيز التنزيل"}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setBackupOpen(false);
+              setBackupFile(null);
+            }}
+          >
+            {backupFile ? "إغلاق" : "إلغاء"}
+          </button>
+        </dialog>
+      )}
       {snapshot && (
         <DesktopRenderer
           snapshot={snapshot}
@@ -303,6 +395,13 @@ function App() {
           change={change}
           select={(name, value) => transact(null, { [name]: value })}
           execute={(command) => transact(command)}
+          nativeActions={{
+            CreateBackup_Click: () => {
+              setBackupFile(null);
+              setBackupError("");
+              setBackupOpen(true);
+            },
+          }}
         />
       )}
     </>
