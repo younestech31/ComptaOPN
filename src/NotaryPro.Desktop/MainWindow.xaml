@@ -723,6 +723,35 @@
                             <Button Grid.Column="3" Content="تحديث التقرير" Command="{Binding RefreshPromoterPaymentReportCommand}" Margin="4,0" />
                             <Button Grid.Column="4" Content="إعادة طباعة التقرير" Command="{Binding PrintPromoterPaymentReportCommand}" Margin="4,0,0,0" />
                         </Grid>
+                        <TextBlock Text="متابعة تسليم وصرف الشيك" FontWeight="SemiBold" Margin="0,10,0,4" />
+                        <TextBlock Text="لا يُعد الشيك مصروفاً عند إصداره أو تسليمه. يتطلب إثبات الصرف مرجع مستند وقيد دفع SDC مرحّلاً يطابق الحساب والمبلغ." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,5" />
+                        <TextBlock Text="{Binding PromoterChequeLifecycleSummaryText}" TextWrapping="Wrap" Background="#F1F5F9" Foreground="{StaticResource TextBrush}" Padding="8" Margin="0,0,0,6" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.4*" />
+                                <ColumnDefinition Width="1.5*" />
+                                <ColumnDefinition Width="1.4*" />
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding PromoterPaymentChequeEventOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedPromoterChequeEventType}" Margin="0,0,4,0" ToolTip="نوع الحدث" />
+                            <TextBox Grid.Column="1" Text="{Binding PromoterChequeEventEvidenceReference, UpdateSourceTrigger=PropertyChanged}" Margin="4,0" ToolTip="مرجع وصل التسليم أو مستند الصرف" />
+                            <TextBox Grid.Column="2" Text="{Binding PromoterChequeEventNotes, UpdateSourceTrigger=PropertyChanged}" Margin="4,0" ToolTip="سبب الإرجاع أو الرفض أو الإلغاء" />
+                            <ComboBox Grid.Column="3" ItemsSource="{Binding PromoterChequeClearingEntryOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedPromoterChequeClearingEntryId}" Margin="4,0" ToolTip="قيد دفع SDC المرحّل المطابق للشيك" />
+                            <Button Grid.Column="4" Content="حفظ الحدث" Command="{Binding RecordPromoterPaymentChequeEventCommand}" Margin="4,0" />
+                            <Button Grid.Column="5" Content="تحديث السجل" Command="{Binding RefreshPromoterPaymentChequeLifecycleCommand}" Margin="4,0,0,0" />
+                        </Grid>
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding PromoterPaymentChequeEventRows}" MinHeight="75" MaxHeight="150" Margin="0,4,0,10" IsReadOnly="True">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="التسلسل" Binding="{Binding Sequence}" Width="65" />
+                                <DataGridTextColumn Header="الحدث" Binding="{Binding EventTypeLabel}" Width="100" />
+                                <DataGridTextColumn Header="التاريخ" Binding="{Binding OccurredAtText}" Width="135" />
+                                <DataGridTextColumn Header="مرجع الإثبات" Binding="{Binding EvidenceReference}" Width="*" />
+                                <DataGridTextColumn Header="السبب / الملاحظات" Binding="{Binding Notes}" Width="*" />
+                                <DataGridTextColumn Header="قيد الخزينة المرتبط" Binding="{Binding TreasuryLedgerEntryIdText}" Width="190" />
+                            </DataGrid.Columns>
+                        </DataGrid>
                         <TextBlock Text="التقرير التفصيلي — العناصر المعتمدة فقط" FontWeight="SemiBold" />
                         <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding PromoterPaymentReportLineRows}" MinHeight="100" MaxHeight="230" Margin="0,4,0,0">
                             <DataGrid.Columns>

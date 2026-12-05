@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 13;
+    internal const int CurrentSchemaVersion = 14;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -1078,6 +1078,115 @@ internal static class SqliteSchemaMigrator
                 BEFORE DELETE ON promoter_payment_cheques
                 BEGIN
                     SELECT RAISE(ABORT, 'Issued promoter cheques cannot be deleted.');
+                END;
+                """
+            ]),
+        new(
+            14,
+            "20261205_0013_promoter_payment_cheque_lifecycle",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS promoter_payment_cheque_events (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    cheque_id TEXT NOT NULL,
+                    treasury_account_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK (sequence > 0),
+                    event_type TEXT NOT NULL CHECK (event_type IN ('Issued', 'Delivered', 'Cleared', 'Returned', 'Rejected', 'Cancelled')),
+                    occurred_at_utc_unix_ms INTEGER NOT NULL CHECK (occurred_at_utc_unix_ms > 0),
+                    recorded_at_utc_unix_ms INTEGER NOT NULL CHECK (recorded_at_utc_unix_ms > 0),
+                    evidence_reference TEXT NULL,
+                    notes TEXT NULL,
+                    treasury_ledger_entry_id TEXT NULL,
+                    CHECK (
+                        (event_type = 'Issued' AND evidence_reference IS NULL AND notes IS NULL AND treasury_ledger_entry_id IS NULL)
+                        OR (event_type = 'Delivered' AND COALESCE(length(trim(evidence_reference)), 0) > 0 AND treasury_ledger_entry_id IS NULL)
+                        OR (event_type = 'Cleared' AND COALESCE(length(trim(evidence_reference)), 0) > 0 AND treasury_ledger_entry_id IS NOT NULL)
+                        OR (event_type IN ('Returned', 'Rejected', 'Cancelled') AND COALESCE(length(trim(notes)), 0) > 0 AND treasury_ledger_entry_id IS NULL)
+                    ),
+                    FOREIGN KEY (cheque_id) REFERENCES promoter_payment_cheques(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (treasury_ledger_entry_id, treasury_account_id)
+                        REFERENCES ledger_entries(id, treasury_account_id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                INSERT INTO promoter_payment_cheque_events (
+                    id, cheque_id, treasury_account_id, sequence, event_type,
+                    occurred_at_utc_unix_ms, recorded_at_utc_unix_ms,
+                    evidence_reference, notes, treasury_ledger_entry_id
+                )
+                SELECT
+                    lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-' ||
+                        hex(randomblob(2)) || '-' || hex(randomblob(2)) || '-' || hex(randomblob(6))),
+                    cheque.id,
+                    cheque.treasury_account_id,
+                    1,
+                    'Issued',
+                    cheque.issued_at_utc_unix_ms,
+                    cheque.issued_at_utc_unix_ms,
+                    NULL,
+                    NULL,
+                    NULL
+                FROM promoter_payment_cheques AS cheque;
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_promoter_payment_cheque_events_sequence
+                    ON promoter_payment_cheque_events(cheque_id, sequence);
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_promoter_payment_cheque_events_ledger_entry
+                    ON promoter_payment_cheque_events(treasury_ledger_entry_id)
+                    WHERE treasury_ledger_entry_id IS NOT NULL;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_cheque_events_validate_insert
+                BEFORE INSERT ON promoter_payment_cheque_events
+                WHEN
+                    NEW.treasury_account_id <> COALESCE((
+                        SELECT treasury_account_id FROM promoter_payment_cheques WHERE id = NEW.cheque_id
+                    ), '')
+                    OR NEW.sequence <> COALESCE((
+                        SELECT MAX(sequence) + 1 FROM promoter_payment_cheque_events WHERE cheque_id = NEW.cheque_id
+                    ), 1)
+                    OR (NEW.sequence = 1 AND NEW.event_type <> 'Issued')
+                    OR (NEW.sequence > 1 AND NOT EXISTS (
+                        SELECT 1
+                        FROM promoter_payment_cheque_events AS previous
+                        WHERE previous.cheque_id = NEW.cheque_id
+                            AND previous.sequence = NEW.sequence - 1
+                            AND (
+                                (previous.event_type = 'Issued' AND NEW.event_type IN ('Delivered', 'Returned', 'Rejected', 'Cancelled'))
+                                OR (previous.event_type = 'Delivered' AND NEW.event_type IN ('Cleared', 'Returned', 'Rejected'))
+                            )
+                    ))
+                    OR (NEW.event_type = 'Cleared' AND NOT EXISTS (
+                        SELECT 1
+                        FROM ledger_entries AS entry
+                        INNER JOIN treasury_accounts AS account ON account.id = entry.treasury_account_id
+                        INNER JOIN promoter_payment_cheques AS cheque ON cheque.id = NEW.cheque_id
+                        WHERE entry.id = NEW.treasury_ledger_entry_id
+                            AND entry.treasury_account_id = NEW.treasury_account_id
+                            AND entry.status = 'Posted'
+                            AND entry.direction = 'Disbursement'
+                            AND entry.amount_centimes = cheque.amount_centimes
+                            AND account.code = 'SDC'
+                    ))
+                BEGIN
+                    SELECT RAISE(ABORT, 'Invalid promoter cheque lifecycle event or clearing ledger entry.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_cheque_events_no_update
+                BEFORE UPDATE ON promoter_payment_cheque_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'Promoter cheque lifecycle events are append-only.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_cheque_events_no_delete
+                BEFORE DELETE ON promoter_payment_cheque_events
+                BEGIN
+                    SELECT RAISE(ABORT, 'Promoter cheque lifecycle events are append-only.');
                 END;
                 """
             ])

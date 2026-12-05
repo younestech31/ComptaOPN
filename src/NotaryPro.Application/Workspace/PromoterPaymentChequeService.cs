@@ -82,4 +82,48 @@ public sealed class PromoterPaymentChequeService(
             cheque,
             lines);
     }
+
+    public Task<PromoterPaymentChequeLifecycleSnapshot?> GetLifecycleAsync(
+        Guid batchId,
+        CancellationToken cancellationToken = default)
+    {
+        if (batchId == Guid.Empty)
+            throw new ArgumentException("A valid batch identifier is required.", nameof(batchId));
+
+        return _cheques.GetLifecycleByBatchIdAsync(batchId, cancellationToken);
+    }
+
+    public async Task<PromoterPaymentChequeEvent> RecordLifecycleEventAsync(
+        Guid batchId,
+        PromoterPaymentChequeEventType eventType,
+        string? evidenceReference,
+        string? notes,
+        Guid? sdcLedgerEntryId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (batchId == Guid.Empty)
+            throw new ArgumentException("A valid batch identifier is required.", nameof(batchId));
+
+        var lifecycle = await _cheques.GetLifecycleByBatchIdAsync(batchId, cancellationToken)
+            ?? throw new KeyNotFoundException("The promoter cheque has not been issued for this batch.");
+        var latest = lifecycle.Events.OrderBy(item => item.Sequence).LastOrDefault()
+            ?? throw new InvalidDataException("The promoter cheque is missing its initial Issued event.");
+        if (!PromoterPaymentChequeEvent.IsAllowedTransition(lifecycle.Status, eventType))
+            throw new InvalidOperationException(
+                $"The promoter cheque cannot transition from {lifecycle.Status} to {eventType}.");
+
+        var now = DateTimeOffset.UtcNow;
+        var chequeEvent = PromoterPaymentChequeEvent.Create(
+            lifecycle.Cheque.Id,
+            lifecycle.Cheque.TreasuryAccountId,
+            checked(latest.Sequence + 1),
+            eventType,
+            now,
+            now,
+            evidenceReference,
+            notes,
+            sdcLedgerEntryId);
+        await _cheques.AddEventAsync(chequeEvent, cancellationToken);
+        return chequeEvent;
+    }
 }

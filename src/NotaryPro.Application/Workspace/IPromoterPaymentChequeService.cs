@@ -1,3 +1,4 @@
+using NotaryPro.Domain.Treasury;
 using NotaryPro.Application.Abstractions;
 
 namespace NotaryPro.Application.Workspace;
@@ -12,5 +13,17 @@ public interface IPromoterPaymentChequeService
 
     Task<PromoterPaymentReportSnapshot> GetReportAsync(
         Guid batchId,
+        CancellationToken cancellationToken = default);
+
+    Task<PromoterPaymentChequeLifecycleSnapshot?> GetLifecycleAsync(
+        Guid batchId,
+        CancellationToken cancellationToken = default);
+
+    Task<PromoterPaymentChequeEvent> RecordLifecycleEventAsync(
+        Guid batchId,
+        PromoterPaymentChequeEventType eventType,
+        string? evidenceReference,
+        string? notes,
+        Guid? sdcLedgerEntryId = null,
         CancellationToken cancellationToken = default);
 }
