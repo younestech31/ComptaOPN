@@ -43,10 +43,10 @@ public sealed class SqlitePromoterPaymentBatchRepository(
 
             var reservations = await (
                 from line in context.PromoterPaymentBatchLines.AsNoTracking()
-                join batch in context.PromoterPaymentBatches.AsNoTracking()
-                    on line.BatchId equals batch.Id
+                join approvedBatch in context.PromoterPaymentBatches.AsNoTracking()
+                    on line.BatchId equals approvedBatch.Id
                 where allocationIds.Contains(line.AllocationEntryId)
-                    && batch.Status == PromoterPaymentBatchStatus.Approved
+                    && approvedBatch.Status == PromoterPaymentBatchStatus.Approved
                     && line.Decision == PromoterPaymentBatchLineDecision.Included
                 group line by line.AllocationEntryId into grouped
                 select new { AllocationEntryId = grouped.Key, Amount = grouped.Sum(item => item.ProposedAmountCentimes) })
