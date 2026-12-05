@@ -121,8 +121,117 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 });
             }
 
-            if (batch.Lines.Count == 0)
-                throw new InvalidOperationException("All previously eligible allocations have already been reserved by approved batches.");
+            var depositNetCandidates = eligibility.EligibleCandidates
+                .Where(item => item.SourceType == PromoterPaymentCandidateSourceType.DepositNet)
+                .ToArray();
+
+            if (depositNetCandidates.Length > 0)
+            {
+                var chequeIds = depositNetCandidates
+                    .Select(item => item.SettlementChequeId
+                        ?? throw new InvalidDataException("A deposit-net candidate is missing its settlement cheque."))
+                    .ToArray();
+                if (chequeIds.Distinct().Count() != chequeIds.Length
+                    || depositNetCandidates.Any(item => item.Id == Guid.Empty
+                        || item.Id != item.SettlementChequeId))
+                    throw new InvalidDataException("The deposit-net candidate list contains duplicate or inconsistent cheque identifiers.");
+
+                var cheques = await context.DepositSettlementCheques.AsNoTracking()
+                    .Include(item => item.Events)
+                    .Include(item => item.BatchEvents)
+                    .Where(item => chequeIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var settlementIds = cheques.Values.Select(item => item.SettlementId).Distinct().ToArray();
+                var settlements = await context.DepositSettlements.AsNoTracking()
+                    .Where(item => settlementIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var depositIds = depositNetCandidates
+                    .Select(item => item.DepositId
+                        ?? throw new InvalidDataException("A deposit-net candidate is missing its deposit."))
+                    .Distinct()
+                    .ToArray();
+                var deposits = await context.OfficeDeposits.AsNoTracking()
+                    .Include(item => item.OfficeFile)
+                    .Where(item => depositIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var sourceIds = depositNetCandidates
+                    .Select(item => item.SourceLedgerEntryId
+                        ?? throw new InvalidDataException("A deposit-net candidate is missing its source SDC receipt."))
+                    .Distinct()
+                    .ToArray();
+                var sources = await context.LedgerEntries.AsNoTracking()
+                    .Where(item => sourceIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+
+                foreach (var candidate in depositNetCandidates)
+                {
+                    var chequeId = candidate.SettlementChequeId!.Value;
+                    var depositId = candidate.DepositId!.Value;
+                    var sourceId = candidate.SourceLedgerEntryId!.Value;
+
+                    if (!cheques.TryGetValue(chequeId, out var cheque)
+                        || !settlements.TryGetValue(cheque.SettlementId, out var settlement)
+                        || !deposits.TryGetValue(depositId, out var deposit)
+                        || !sources.TryGetValue(sourceId, out var source))
+                        throw new InvalidOperationException("A deposit-net candidate changed or disappeared; refresh eligibility and create the draft again.");
+
+                    if (cheque.SettlementId != settlement.Id
+                        || settlement.DepositId != deposit.Id
+                        || deposit.TreasuryAccountId != sdcAccountId
+                        || deposit.Status != OfficeDepositStatus.SettlementPrepared
+                        || deposit.RightsHolderPartyId != promoter.Id
+                        || (deposit.BeneficiaryPartyId.HasValue && deposit.BeneficiaryPartyId.Value != promoter.Id)
+                        || deposit.OfficeFileId != candidate.OfficeFileId
+                        || deposit.OccurredOn != candidate.SourceDate
+                        || !string.Equals(deposit.Reference, candidate.SourceReference, StringComparison.Ordinal)
+                        || deposit.SourceLedgerEntryId != source.Id
+                        || deposit.OriginalAmountCentimes != settlement.OriginalAmountCentimes
+                        || settlement.TaxAmountCentimes != candidate.CorrectedAmount.Centimes
+                        || settlement.NetAmountCentimes != candidate.EligibleAmount.Centimes
+                        || cheque.ChequeType != DepositSettlementChequeType.Net
+                        || cheque.TreasuryAccountId != sdcAccountId
+                        || cheque.PayeePartyId != promoter.Id
+                        || cheque.AmountCentimes != settlement.NetAmountCentimes
+                        || source.TreasuryAccountId != sdcAccountId
+                        || source.Status != LedgerEntryStatus.Posted
+                        || source.Direction != LedgerDirection.Receipt
+                        || source.AmountCentimes != deposit.OriginalAmountCentimes
+                        || deposit.OfficeFile is null
+                        || !string.Equals(deposit.OfficeFile.Reference, candidate.OfficeFileReference, StringComparison.Ordinal)
+                        || candidate.OriginalAllocatedAmount.Centimes != deposit.OriginalAmountCentimes
+                        || candidate.SourceAmount.Centimes != deposit.OriginalAmountCentimes
+                        || candidate.EligibleAmount.Centimes != settlement.NetAmountCentimes
+                        || candidate.AllocationDate.HasValue
+                        || candidate.ClientPartyId.HasValue
+                        || candidate.ClientName is not null)
+                        throw new InvalidOperationException("The deposit-net candidate no longer matches its verified deposit, SDC source receipt, rights-holder or net cheque.");
+
+                    if (cheque.Events.Count > 0 || cheque.BatchEvents.Count > 0)
+                        throw new InvalidOperationException("The net settlement cheque has already started an individual or promoter-batch lifecycle.");
+
+                    batch.DepositNetLines.Add(new PromoterPaymentBatchDepositNetLineRecord
+                    {
+                        Id = Guid.NewGuid(),
+                        BatchId = batch.Id,
+                        DepositId = deposit.Id,
+                        SettlementChequeId = cheque.Id,
+                        SourceLedgerEntryId = source.Id,
+                        TreasuryAccountId = sdcAccountId,
+                        OfficeFileId = deposit.OfficeFileId,
+                        SourceDate = deposit.OccurredOn,
+                        SourceReference = deposit.Reference,
+                        SourceAmountCentimes = deposit.OriginalAmountCentimes,
+                        TaxAmountCentimes = settlement.TaxAmountCentimes,
+                        NetAmountCentimes = settlement.NetAmountCentimes,
+                        AvailableAtDraftCentimes = settlement.NetAmountCentimes,
+                        ProposedAmountCentimes = settlement.NetAmountCentimes,
+                        Decision = PromoterPaymentBatchLineDecision.Included
+                    });
+                }
+            }
+
+            if (batch.Lines.Count + batch.DepositNetLines.Count == 0)
+                throw new InvalidOperationException("All previously eligible allocations and net deposits have already been reserved or are no longer available.");
 
             context.PromoterPaymentBatches.Add(batch);
             await context.SaveChangesAsync(token);
