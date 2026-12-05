@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 14;
+    internal const int CurrentSchemaVersion = 15;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -1187,6 +1187,73 @@ internal static class SqliteSchemaMigrator
                 BEFORE DELETE ON promoter_payment_cheque_events
                 BEGIN
                     SELECT RAISE(ABORT, 'Promoter cheque lifecycle events are append-only.');
+                END;
+                """
+            ]),
+        new(
+            15,
+            "20261205_0014_office_deposit_sdc_source_receipt",
+            [
+                """
+                ALTER TABLE office_deposits
+                    ADD COLUMN source_ledger_entry_id TEXT NULL;
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_office_deposits_source_ledger_entry
+                    ON office_deposits(source_ledger_entry_id)
+                    WHERE source_ledger_entry_id IS NOT NULL;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_validate_insert
+                BEFORE INSERT ON office_deposits
+                WHEN NEW.source_ledger_entry_id IS NOT NULL
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM ledger_entries AS entry
+                        INNER JOIN treasury_accounts AS account
+                            ON account.id = entry.treasury_account_id
+                        WHERE entry.id = NEW.source_ledger_entry_id
+                            AND entry.treasury_account_id = NEW.treasury_account_id
+                            AND entry.status = 'Posted'
+                            AND entry.direction = 'Receipt'
+                            AND entry.amount_centimes = NEW.original_amount_centimes
+                            AND account.code = 'SDC'
+                    )
+                BEGIN
+                    SELECT RAISE(ABORT, 'Deposit source must be an exact posted SDC receipt.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_validate_update
+                BEFORE UPDATE OF source_ledger_entry_id ON office_deposits
+                WHEN
+                    (OLD.source_ledger_entry_id IS NOT NULL
+                        AND NEW.source_ledger_entry_id IS NOT OLD.source_ledger_entry_id)
+                    OR (NEW.source_ledger_entry_id IS NOT NULL AND NOT EXISTS (
+                        SELECT 1
+                        FROM ledger_entries AS entry
+                        INNER JOIN treasury_accounts AS account
+                            ON account.id = entry.treasury_account_id
+                        WHERE entry.id = NEW.source_ledger_entry_id
+                            AND entry.treasury_account_id = NEW.treasury_account_id
+                            AND entry.status = 'Posted'
+                            AND entry.direction = 'Receipt'
+                            AND entry.amount_centimes = NEW.original_amount_centimes
+                            AND account.code = 'SDC'
+                    ))
+                BEGIN
+                    SELECT RAISE(ABORT, 'A deposit source receipt is immutable and must be an exact posted SDC receipt.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_no_delete
+                BEFORE DELETE ON ledger_entries
+                WHEN EXISTS (
+                    SELECT 1 FROM office_deposits
+                    WHERE source_ledger_entry_id = OLD.id
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A ledger entry linked as a deposit source cannot be deleted.');
                 END;
                 """
             ])
