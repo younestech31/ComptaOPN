@@ -40,7 +40,8 @@ public sealed class WebBackupDownload(WebDatabaseSession session, ILogger<WebBac
                 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
             context.Response.ContentType = "application/octet-stream";
             context.Response.ContentLength = backup.SizeBytes;
-            context.Response.Headers.ContentDisposition = $"attachment; filename=ComptaOPN-backup-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.db";
+            var timestamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+            context.Response.Headers.ContentDisposition = $"attachment; filename=ComptaOPN-backup-{timestamp}-{Guid.NewGuid():N}.db";
             context.Response.Headers["X-ComptaOPN-Backup-Sha256"] = backup.Sha256;
             await stream.CopyToAsync(context.Response.Body, token);
         }

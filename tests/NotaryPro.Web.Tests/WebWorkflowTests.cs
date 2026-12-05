@@ -344,7 +344,7 @@ public sealed class WebWorkflowTests
         {
             using var office = new OfficeFactory(Path.Combine(directory, "office.db"));
             using var factory = office.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
-                services.AddSingleton<IStartupFilter, FailBackupResponseStartupFilter>()));
+                services.AddSingleton<IStartupFilter>(new FailBackupResponseStartupFilter())));
             using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
             client.DefaultRequestHeaders.Add("X-ComptaOPN", "1");
             await Unlock(client);
