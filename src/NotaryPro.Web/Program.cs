@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.DataProtection;
 using NotaryPro.Application.Exceptions;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Application.Workspace.Requests;
-using NotaryPro.Infrastructure.Clock;
+using SystemClock = NotaryPro.Infrastructure.Clock.SystemClock;
 using NotaryPro.Infrastructure.Persistence;
 using NotaryPro.Web;
 

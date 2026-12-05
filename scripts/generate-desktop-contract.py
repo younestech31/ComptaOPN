@@ -76,7 +76,7 @@ def build():
             styles[element.attrib["TargetType"]] = {setter.attrib["Property"]: setter.attrib["Value"] for setter in element if local(setter.tag) == "Setter"}
     return {
         "schemaVersion": 1,
-        "source": str(SOURCE.relative_to(ROOT)),
+        "source": SOURCE.relative_to(ROOT).as_posix(),
         "sourceSha256": hashlib.sha256(SOURCE.read_text(encoding="utf-8").encode()).hexdigest(),
         "appSha256": hashlib.sha256(APP.read_text(encoding="utf-8").encode()).hexdigest(),
         "passwordWindowSha256": hashlib.sha256(PASSWORD.read_text(encoding="utf-8").encode()).hexdigest(),

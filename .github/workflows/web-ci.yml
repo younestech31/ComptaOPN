@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: 10.0.x
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
@@ -41,9 +41,16 @@ jobs:
       - run: npm --prefix web test
       - run: npm --prefix web run build
       # Build only cross-platform projects on Linux, never the WPF solution.
-      - run: dotnet build src/NotaryPro.Web/NotaryPro.Web.csproj --configuration Release
-      - run: dotnet test --project tests/NotaryPro.Domain.Tests/NotaryPro.Domain.Tests.csproj --configuration Release
-      - run: dotnet test --project tests/NotaryPro.Web.Tests/NotaryPro.Web.Tests.csproj --configuration Release
+      - run: bash scripts/ci-run.sh dotnet build src/NotaryPro.Web/NotaryPro.Web.csproj --configuration Release
+        shell: bash
+      - name: Build native Windows app
+        if: runner.os == 'Windows'
+        run: bash scripts/ci-run.sh dotnet build src/NotaryPro.Desktop/NotaryPro.Desktop.csproj --configuration Release
+        shell: bash
+      - run: bash scripts/ci-run.sh dotnet test --project tests/NotaryPro.Domain.Tests/NotaryPro.Domain.Tests.csproj --configuration Release
+        shell: bash
+      - run: bash scripts/ci-run.sh dotnet test --project tests/NotaryPro.Web.Tests/NotaryPro.Web.Tests.csproj --configuration Release
+        shell: bash
       - name: Install browser
         if: runner.os == 'Linux'
         working-directory: web
@@ -51,4 +58,22 @@ jobs:
       - name: Browser to real C# backend
         if: runner.os == 'Linux'
         working-directory: web
-        run: npx playwright test
+        run: bash ../scripts/ci-run.sh npx playwright test
+      - name: Publish self-contained Linux review host (no office data)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash scripts/ci-run.sh dotnet publish src/NotaryPro.Web/NotaryPro.Web.csproj --configuration Release --runtime linux-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false --output artifacts/web-linux
+          tar -czf artifacts/comptaopn-web-linux.tar.gz -C artifacts/web-linux .
+          cd artifacts
+          sha256sum comptaopn-web-linux.tar.gz > SHA256SUMS
+      - name: Upload self-contained review host
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: comptaopn-web-linux
+          path: |
+            artifacts/comptaopn-web-linux.tar.gz
+            artifacts/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 3
