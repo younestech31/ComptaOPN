@@ -999,6 +999,7 @@ public sealed class SdcClientLedgerEntryRecord
     public PartyRecord? Party { get; set; }
     public Guid TreasuryAccountId { get; set; }
     public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public LedgerEntryRecord? SourceLedgerEntry { get; set; }
     public Guid SourceLedgerEntryId { get; set; }
     public SdcClientLedgerEntryType EntryType { get; set; }
     public LedgerDirection Direction { get; set; }
