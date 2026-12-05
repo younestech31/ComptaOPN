@@ -399,7 +399,10 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 item.AvailableAtDraftCentimes,
                 item.ProposedAmountCentimes,
                 item.Decision,
-                item.ReviewReason))
+                item.ReviewReason,
+                item.CorrectedAtApprovalCentimes,
+                item.ReservedAtApprovalCentimes,
+                item.AvailableAtApprovalCentimes))
             .ToArray();
 
         return new PromoterPaymentBatchSnapshot(
