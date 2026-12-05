@@ -111,13 +111,13 @@ public sealed class OfficeDeposit
             throw new ArgumentException("A valid deposit identifier and status are required.");
         var validated = Create(
             treasuryAccountId, accountCode, officeFileId, depositorPartyId, rightsHolderPartyId,
-            beneficiaryPartyId, originalAmount, occurredOn, reference, notes, createdAtUtc);
+            beneficiaryPartyId, originalAmount, occurredOn, reference, notes, createdAtUtc, sourceLedgerEntryId);
         return new OfficeDeposit(
             id, validated.TreasuryAccountId, validated.AccountCode, validated.OfficeFileId,
             validated.DepositorPartyId, validated.RightsHolderPartyId,
             validated.BeneficiaryPartyId, validated.OriginalAmount,
             validated.OccurredOn, validated.Reference, validated.Notes,
-            validated.CreatedAtUtc, status, sourceLedgerEntryId);
+            validated.CreatedAtUtc, status, validated.SourceLedgerEntryId);
     }
 
     private static string NormalizeRequired(string? value, string parameterName, int maxLength)
