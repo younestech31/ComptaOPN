@@ -404,6 +404,82 @@ public sealed class PromoterPaymentEligibilityTests
     }
 
     [Fact]
+    public async Task NetDepositWithHistoricalClientAllocationOnSourceReceiptIsBlocked()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+            var clock = new FixedClock(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
+            var parties = new SqliteSdcClientSubledgerRepository(database);
+            var depositor = await AddPartyAsync(parties, "Synthetic Legacy Conflict Depositor", PartyType.Individual, clock);
+            var promoter = await AddPartyAsync(parties, "Synthetic Legacy Conflict Promoter", PartyType.Organization, clock);
+            var taxOffice = await AddPartyAsync(parties, "Synthetic Legacy Conflict Tax Office", PartyType.Organization, clock);
+            var file = await AddFileAsync(database, "SYN-LEGACY-CONFLICT-FILE", clock);
+
+            var sdcLedger = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
+            var sourceReceipt = await sdcLedger.RegisterPendingAsync(
+                LedgerDirection.Receipt, Money.FromDinars(80000m),
+                new DateOnly(2026, 12, 2), "SYN-LEGACY-CONFLICT-SOURCE", null, CancellationToken);
+            await sdcLedger.PostAsync(
+                sourceReceipt.Id, "SYN-LEGACY-CONFLICT-SOURCE-EVIDENCE", CancellationToken);
+
+            var deposits = new SqliteOfficeDepositRepository(database);
+            var depositService = new OfficeDepositService(deposits, clock);
+            var deposit = await depositService.RegisterDepositAsync(
+                TreasuryAccountCode.SDC, file.Id, depositor.Id, promoter.Id, promoter.Id,
+                Money.FromDinars(80000m), new DateOnly(2026, 12, 2),
+                "SYN-LEGACY-CONFLICT-DEPOSIT", "Synthetic historical conflict",
+                CancellationToken, sourceReceipt.Id);
+
+            // Simulate a pre-v16 database that already contained an allocation
+            // before the exclusivity trigger existed. Existing history remains
+            // readable, but the net-deposit candidate must be blocked.
+            using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    DROP TRIGGER TR_sdc_client_ledger_entries_block_deposit_source_allocation_insert;
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var subledger = new SdcClientSubledgerService(parties, clock);
+            await subledger.AllocateReceiptAsync(
+                depositor.Id, sourceReceipt.Id, Money.FromDinars(10000m),
+                new DateOnly(2026, 12, 2), "SYN-LEGACY-CONFLICT-ALLOCATION",
+                null, CancellationToken, file.Id, promoter.Id, null, null, null);
+
+            var verificationRepository = new SqliteTaxVerificationRepository(database);
+            var taxService = new TaxVerificationService(deposits, verificationRepository, clock);
+            await taxService.RegisterAsync(
+                deposit.Id, "SYN-LEGACY-CONFLICT-TAX-DOC", new DateOnly(2026, 12, 2),
+                taxOffice.Id, Money.FromDinars(5000m), null, CancellationToken);
+            await new DepositSettlementService(
+                deposits, verificationRepository,
+                new SqliteDepositSettlementRepository(database), clock)
+                .PrepareAsync(deposit.Id, CancellationToken);
+
+            var result = await new PromoterPaymentEligibilityService(
+                new SqlitePromoterPaymentEligibilityRepository(database))
+                .GetCandidatesAsync(
+                    promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+
+            Assert.Empty(result.EligibleCandidates);
+            Assert.Equal(Money.Zero, result.TotalEligibleAmount);
+            var blocked = Assert.Single(result.BlockedItems);
+            Assert.Equal(PromoterPaymentCandidateSourceType.DepositNet, blocked.SourceType);
+            Assert.Equal(Money.FromDinars(75000m), blocked.Amount);
+            Assert.Contains("مستخدم مسبقاً في تخصيص زبون", blocked.Reason);
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
     public async Task PromoterBatchApproval_ReservesPartialAllocation_AndRejectsOverlappingDraft()
     {
         var path = NewDatabasePath();
