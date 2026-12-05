@@ -1643,13 +1643,17 @@ public sealed class MainWindowViewModel : ObservableObject
             var taxOfficeName = taxVerification is null
                 ? "—"
                 : clientParties.FirstOrDefault(party => party.Id == taxVerification.TaxOfficePartyId)?.DisplayName ?? "قباضة غير موجودة";
+            var sourceReceiptReference = deposit.SourceLedgerEntryId is Guid sourceReceiptId
+                ? settlementSdcEntries.FirstOrDefault(item => item.Id == sourceReceiptId)?.Reference
+                    ?? sourceReceiptId.ToString("D")
+                : "غير مربوط";
             OfficeDepositRows.Add(new OfficeDepositRow(
                 deposit.Id,
                 deposit.OccurredOn.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
                 deposit.Reference,
                 accountLabel,
                 deposit.OriginalAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
-                deposit.SourceLedgerEntryId?.ToString("D") ?? "غير مربوط",
+                sourceReceiptReference,
                 fileReference,
                 depositorName,
                 rightsHolderName,
