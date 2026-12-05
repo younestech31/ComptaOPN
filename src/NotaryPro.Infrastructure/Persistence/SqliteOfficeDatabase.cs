@@ -1617,6 +1617,71 @@ internal static class SqliteSchemaMigrator
                 BEGIN
                     SELECT RAISE(ABORT, 'A net settlement cheque reserved in a promoter batch cannot be issued or cleared individually.');
                 END;
+                """,
+                """
+                DROP TRIGGER IF EXISTS TR_promoter_payment_batches_approve_validated;
+                """,
+                """
+                CREATE TRIGGER TR_promoter_payment_batches_approve_validated
+                BEFORE UPDATE OF status ON promoter_payment_batches
+                WHEN NEW.status = 'Approved' AND OLD.status = 'Draft'
+                BEGIN
+                    SELECT CASE
+                        WHEN NEW.total_amount_centimes <= 0
+                        THEN RAISE(ABORT, 'An approved promoter batch must have a positive total.')
+                    END;
+                    SELECT CASE
+                        WHEN NEW.total_amount_centimes <> (
+                            COALESCE((
+                                SELECT SUM(proposed_amount_centimes)
+                                FROM promoter_payment_batch_lines
+                                WHERE batch_id = NEW.id AND decision = 'Included'
+                            ), 0)
+                            + COALESCE((
+                                SELECT SUM(proposed_amount_centimes)
+                                FROM promoter_payment_batch_deposit_net_lines
+                                WHERE batch_id = NEW.id AND decision = 'Included'
+                            ), 0)
+                        )
+                        THEN RAISE(ABORT, 'Approved promoter batch total must equal all included allocation and deposit-net lines.')
+                    END;
+                END;
+                """,
+                """
+                DROP TRIGGER IF EXISTS TR_promoter_payment_cheques_insert_approved_batch_only;
+                """,
+                """
+                CREATE TRIGGER TR_promoter_payment_cheques_insert_approved_batch_only
+                BEFORE INSERT ON promoter_payment_cheques
+                WHEN
+                    COALESCE((SELECT status FROM promoter_payment_batches WHERE id = NEW.batch_id), '') <> 'Approved'
+                    OR NEW.treasury_account_id <> COALESCE((
+                        SELECT treasury_account_id FROM promoter_payment_batches WHERE id = NEW.batch_id
+                    ), '')
+                    OR NEW.payee_party_id <> COALESCE((
+                        SELECT promoter_party_id FROM promoter_payment_batches WHERE id = NEW.batch_id
+                    ), '')
+                    OR NEW.amount_centimes <> COALESCE((
+                        SELECT total_amount_centimes FROM promoter_payment_batches WHERE id = NEW.batch_id
+                    ), 0)
+                    OR NEW.amount_centimes <> (
+                        COALESCE((
+                            SELECT SUM(proposed_amount_centimes)
+                            FROM promoter_payment_batch_lines
+                            WHERE batch_id = NEW.batch_id AND decision = 'Included'
+                        ), 0)
+                        + COALESCE((
+                            SELECT SUM(proposed_amount_centimes)
+                            FROM promoter_payment_batch_deposit_net_lines
+                            WHERE batch_id = NEW.batch_id AND decision = 'Included'
+                        ), 0)
+                    )
+                    OR COALESCE((
+                        SELECT code FROM treasury_accounts WHERE id = NEW.treasury_account_id
+                    ), '') <> 'SDC'
+                BEGIN
+                    SELECT RAISE(ABORT, 'A promoter cheque must exactly match the complete approved SDC batch payable to its promoter.');
+                END;
                 """
             ]),
     ];
