@@ -2191,8 +2191,17 @@ public sealed class MainWindowViewModel : ObservableObject
                 line.Id,
                 line.ClientName,
                 line.OfficeFileReference,
+                line.ProjectReference ?? string.Empty,
+                line.PropertyUnitReference ?? string.Empty,
                 line.SourceType == PromoterPaymentCandidateSourceType.BankLoanAllocation ? "قرض بنكي محصّل" : "مقبوض زبون",
+                line.FundingPartyName ?? string.Empty,
+                line.FundingReference ?? string.Empty,
+                line.SourceDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("fr-FR")),
+                line.AllocationDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("fr-FR")),
                 line.SourceReference,
+                (line.OriginalAllocatedAmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                (line.CorrectedAmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                (line.ReservedBeforeDraftCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 (line.AvailableAtDraftCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 (line.ProposedAmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 line.Decision switch
@@ -2732,7 +2741,26 @@ public sealed record DepositSettlementRow(Guid Id, Guid DepositId, string Deposi
 public sealed record DepositSettlementChequeRow(Guid Id, Guid TreasuryAccountId, long AmountCentimes, string ChequeTypeLabel, string PayeeName, string AmountText, string StatusLabel, string ChequeNumber, string EvidenceReference, string Notes);
 public sealed record PromoterPaymentCandidateRow(Guid Id, string SourceTypeLabel, string ClientName, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string SourceDateText, string AllocationDateText, string SourceReference, string FundingReference, string FundingPartyName, string SourceAmountText, string OriginalAllocatedAmountText, string CorrectedAmountText, string ReservedAmountText, string EligibleAmountText);
 public sealed record PromoterPaymentBatchRow(Guid Id, string PromoterName, string PeriodText, string TotalAmountText, string StatusLabel, int ItemCount, int IncludedCount);
-public sealed record PromoterPaymentBatchLineRow(Guid Id, string ClientName, string OfficeFileReference, string SourceTypeLabel, string SourceReference, string AvailableAmountText, string ProposedAmountText, string DecisionLabel, PromoterPaymentBatchLineDecision Decision, string ReviewReason);
+public sealed record PromoterPaymentBatchLineRow(
+    Guid Id,
+    string ClientName,
+    string OfficeFileReference,
+    string ProjectReference,
+    string PropertyUnitReference,
+    string SourceTypeLabel,
+    string FundingPartyName,
+    string FundingReference,
+    string SourceDateText,
+    string AllocationDateText,
+    string SourceReference,
+    string OriginalAllocatedAmountText,
+    string CorrectedAmountText,
+    string ReservedBeforeDraftAmountText,
+    string AvailableAmountText,
+    string ProposedAmountText,
+    string DecisionLabel,
+    PromoterPaymentBatchLineDecision Decision,
+    string ReviewReason);
 public sealed record PromoterPaymentBlockedRow(string SourceTypeLabel, string OfficeFileReference, string SourceReference, string SourceDateText, string AmountText, string Reason);
 public sealed record IncomingChequeSdcReceiptRow(Guid Id, string OccurredOnText, string AmountText, string IncomingChequeNumber, string Reference)
 {
