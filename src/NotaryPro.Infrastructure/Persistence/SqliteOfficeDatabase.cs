@@ -1246,6 +1246,21 @@ internal static class SqliteSchemaMigrator
                 END;
                 """,
                 """
+                CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_no_update
+                BEFORE UPDATE OF treasury_account_id, direction, amount_centimes, status ON ledger_entries
+                WHEN EXISTS (
+                    SELECT 1 FROM office_deposits
+                    WHERE source_ledger_entry_id = OLD.id
+                )
+                AND (
+                    NEW.treasury_account_id <> OLD.treasury_account_id
+                    OR NEW.direction <> OLD.direction
+                    OR NEW.amount_centimes <> OLD.amount_centimes
+                    OR NEW.status <> OLD.status
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A ledger entry linked as a deposit source cannot change its account, direction, amount or status.');
+                END;
                 CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_no_delete
                 BEFORE DELETE ON ledger_entries
                 WHEN EXISTS (
