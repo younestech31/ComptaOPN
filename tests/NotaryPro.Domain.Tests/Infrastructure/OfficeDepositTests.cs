@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using NotaryPro.Application.Abstractions;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Domain.Files;
