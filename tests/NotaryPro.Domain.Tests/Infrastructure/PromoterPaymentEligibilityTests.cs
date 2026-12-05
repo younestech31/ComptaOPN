@@ -249,6 +249,16 @@ public sealed class PromoterPaymentEligibilityTests
             await sdcLedger.PostAsync(
                 sourceReceipt.Id, "SYN-ELIGIBILITY-NET-DEPOSIT-SOURCE-EVIDENCE", CancellationToken);
 
+            // Deliberately add an ordinary client allocation against this same
+            // receipt before associating it with a deposit. Eligibility must
+            // exclude the source receipt from the allocation path once it is
+            // recorded as the deposit source, so the funds cannot be counted twice.
+            var subledger = new SdcClientSubledgerService(parties, clock);
+            await subledger.AllocateReceiptAsync(
+                depositor.Id, sourceReceipt.Id, Money.FromDinars(10000m),
+                new DateOnly(2026, 12, 2), "SYN-ELIGIBILITY-NET-DEPOSIT-ALLOCATION",
+                null, CancellationToken, file.Id, promoter.Id, null, null, null);
+
             var deposit = await depositService.RegisterDepositAsync(
                 TreasuryAccountCode.SDC, file.Id, depositor.Id, promoter.Id, promoter.Id,
                 Money.FromDinars(80000m), new DateOnly(2026, 12, 2),
