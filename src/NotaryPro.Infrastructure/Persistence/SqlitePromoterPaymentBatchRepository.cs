@@ -1,0 +1,429 @@
+using Microsoft.EntityFrameworkCore;
+using NotaryPro.Application.Abstractions;
+using NotaryPro.Domain.Treasury;
+
+namespace NotaryPro.Infrastructure.Persistence;
+
+public sealed class SqlitePromoterPaymentBatchRepository(
+    SqliteOfficeDatabase database) : IPromoterPaymentBatchRepository
+{
+    private readonly SqliteOfficeDatabase _database =
+        database ?? throw new ArgumentNullException(nameof(database));
+
+    public Task<PromoterPaymentBatchSnapshot> CreateDraftAsync(
+        PromoterPaymentEligibilityResult eligibility,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(eligibility);
+        if (eligibility.PromoterPartyId == Guid.Empty
+            || eligibility.PeriodStart == DateOnly.MinValue
+            || eligibility.PeriodEnd == DateOnly.MinValue
+            || eligibility.PeriodEnd < eligibility.PeriodStart)
+            throw new ArgumentException("A valid promoter and period are required.", nameof(eligibility));
+
+        return _database.WithContextAsync(async (context, token) =>
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(token);
+
+            var promoter = await context.Parties.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.Id == eligibility.PromoterPartyId, token)
+                ?? throw new KeyNotFoundException("The selected promoter no longer exists.");
+
+            var sdcAccountId = await context.TreasuryAccounts.AsNoTracking()
+                .Where(item => item.Code == TreasuryAccountCode.SDC && item.IsActive)
+                .Select(item => item.Id)
+                .SingleOrDefaultAsync(token);
+            if (sdcAccountId == Guid.Empty)
+                throw new InvalidOperationException("The SDC treasury account is missing or inactive.");
+
+            var allocationIds = eligibility.EligibleCandidates
+                .Select(item => item.Id).Distinct().ToArray();
+            if (allocationIds.Length == 0)
+                throw new InvalidOperationException("There are no eligible allocations to place in a draft.");
+
+            var reservations = await (
+                from line in context.PromoterPaymentBatchLines.AsNoTracking()
+                join approvedBatch in context.PromoterPaymentBatches.AsNoTracking()
+                    on line.BatchId equals approvedBatch.Id
+                where allocationIds.Contains(line.AllocationEntryId)
+                    && approvedBatch.Status == PromoterPaymentBatchStatus.Approved
+                    && line.Decision == PromoterPaymentBatchLineDecision.Included
+                group line by line.AllocationEntryId into grouped
+                select new { AllocationEntryId = grouped.Key, Amount = grouped.Sum(item => item.ProposedAmountCentimes) })
+                .ToDictionaryAsync(item => item.AllocationEntryId, item => item.Amount, token);
+
+            var batch = new PromoterPaymentBatchRecord
+            {
+                Id = Guid.NewGuid(),
+                PromoterPartyId = promoter.Id,
+                TreasuryAccountId = sdcAccountId,
+                PeriodStart = eligibility.PeriodStart,
+                PeriodEnd = eligibility.PeriodEnd,
+                Status = PromoterPaymentBatchStatus.Draft,
+                TotalAmountCentimes = 0,
+                CreatedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            };
+
+            foreach (var candidate in eligibility.EligibleCandidates
+                .OrderBy(item => item.SourceDate)
+                .ThenBy(item => item.AllocationDate)
+                .ThenBy(item => item.OfficeFileReference, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.Id))
+            {
+                if (candidate.SourceType is not (PromoterPaymentCandidateSourceType.BankLoanAllocation
+                    or PromoterPaymentCandidateSourceType.ClientReceiptAllocation))
+                    continue;
+
+                var availableAfterEligibilityRead = candidate.EligibleAmount.Centimes;
+                var reservedAtEligibilityRead = candidate.ReservedAmount.Centimes;
+                var currentReserved = reservations.TryGetValue(candidate.Id, out var amount) ? amount : 0L;
+                if (reservedAtEligibilityRead < 0 || currentReserved < reservedAtEligibilityRead)
+                    throw new InvalidOperationException("Approved reservations changed while eligibility was being read; refresh and create the draft again.");
+
+                var newlyReserved = checked(currentReserved - reservedAtEligibilityRead);
+                var available = checked(availableAfterEligibilityRead - newlyReserved);
+                if (available < 0)
+                    throw new InvalidOperationException("The amount available changed while creating the draft; refresh eligibility and try again.");
+                if (available == 0)
+                    continue;
+
+                batch.Lines.Add(new PromoterPaymentBatchLineRecord
+                {
+                    Id = Guid.NewGuid(),
+                    BatchId = batch.Id,
+                    AllocationEntryId = candidate.Id,
+                    SourceLedgerEntryId = candidate.SourceLedgerEntryId
+                        ?? throw new InvalidDataException("An eligible allocation is missing its SDC source entry."),
+                    TreasuryAccountId = sdcAccountId,
+                    SourceType = candidate.SourceType,
+                    ClientPartyId = candidate.ClientPartyId
+                        ?? throw new InvalidDataException("An eligible allocation is missing its client."),
+                    OfficeFileId = candidate.OfficeFileId,
+                    ClientName = candidate.ClientName ?? string.Empty,
+                    OfficeFileReference = candidate.OfficeFileReference,
+                    ProjectReference = candidate.ProjectReference,
+                    PropertyUnitReference = candidate.PropertyUnitReference,
+                    SourceDate = candidate.SourceDate,
+                    AllocationDate = candidate.AllocationDate,
+                    SourceReference = candidate.SourceReference,
+                    FundingReference = candidate.FundingReference,
+                    FundingPartyName = candidate.FundingPartyName,
+                    SourceAmountCentimes = candidate.SourceAmount.Centimes,
+                    OriginalAllocatedAmountCentimes = candidate.OriginalAllocatedAmount.Centimes,
+                    CorrectedAmountCentimes = candidate.CorrectedAmount.Centimes,
+                    ReservedBeforeDraftCentimes = currentReserved,
+                    AvailableAtDraftCentimes = available,
+                    ProposedAmountCentimes = available,
+                    Decision = PromoterPaymentBatchLineDecision.Included
+                });
+            }
+
+            if (batch.Lines.Count == 0)
+                throw new InvalidOperationException("All previously eligible allocations have already been reserved by approved batches.");
+
+            context.PromoterPaymentBatches.Add(batch);
+            await context.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return await LoadSnapshotAsync(context, batch.Id, token);
+        }, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<PromoterPaymentBatchSnapshot>> ListAsync(
+        CancellationToken cancellationToken = default) =>
+        _database.WithContextAsync<IReadOnlyList<PromoterPaymentBatchSnapshot>>(async (context, token) =>
+        {
+            var ids = await context.PromoterPaymentBatches.AsNoTracking()
+                .OrderByDescending(item => item.CreatedAtUtcUnixMs)
+                .Select(item => item.Id)
+                .ToListAsync(token);
+            var snapshots = new List<PromoterPaymentBatchSnapshot>(ids.Count);
+            foreach (var id in ids)
+                snapshots.Add(await LoadSnapshotAsync(context, id, token));
+            return snapshots;
+        }, cancellationToken);
+
+    public Task<PromoterPaymentBatchSnapshot?> GetAsync(
+        Guid batchId,
+        CancellationToken cancellationToken = default) =>
+        _database.WithContextAsync(async (context, token) =>
+        {
+            var exists = await context.PromoterPaymentBatches.AsNoTracking()
+                .AnyAsync(item => item.Id == batchId, token);
+            return exists ? await LoadSnapshotAsync(context, batchId, token) : null;
+        }, cancellationToken);
+
+    public Task<PromoterPaymentBatchSnapshot> ReviewLineAsync(
+        Guid batchId,
+        Guid lineId,
+        PromoterPaymentBatchLineDecision decision,
+        long proposedAmountCentimes,
+        string? reason,
+        CancellationToken cancellationToken = default) =>
+        _database.WithContextAsync(async (context, token) =>
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(token);
+            var batch = await context.PromoterPaymentBatches
+                .SingleOrDefaultAsync(item => item.Id == batchId, token)
+                ?? throw new KeyNotFoundException("The promoter batch does not exist.");
+            if (batch.Status != PromoterPaymentBatchStatus.Draft)
+                throw new InvalidOperationException("Only a draft batch can be reviewed.");
+
+            var line = await context.PromoterPaymentBatchLines
+                .SingleOrDefaultAsync(item => item.Id == lineId && item.BatchId == batchId, token)
+                ?? throw new KeyNotFoundException("The selected item does not belong to this batch.");
+            if (proposedAmountCentimes <= 0 || proposedAmountCentimes > line.AvailableAtDraftCentimes)
+                throw new ArgumentOutOfRangeException(nameof(proposedAmountCentimes),
+                    "The proposed amount must be positive and cannot exceed the amount available when the draft was created.");
+
+            var normalizedReason = NormalizeReason(reason);
+            if (decision is PromoterPaymentBatchLineDecision.Excluded or PromoterPaymentBatchLineDecision.Deferred
+                && string.IsNullOrWhiteSpace(normalizedReason))
+                throw new InvalidOperationException("A reason is required when an item is excluded or deferred.");
+            if (decision == PromoterPaymentBatchLineDecision.Included
+                && proposedAmountCentimes < line.AvailableAtDraftCentimes
+                && string.IsNullOrWhiteSpace(normalizedReason))
+                throw new InvalidOperationException("A reason is required when only part of an available allocation is included.");
+
+            var lastSequence = await context.PromoterPaymentBatchLineEvents.AsNoTracking()
+                .Where(item => item.LineId == line.Id)
+                .Select(item => (int?)item.Sequence)
+                .MaxAsync(token) ?? 0;
+
+            context.PromoterPaymentBatchLineEvents.Add(new PromoterPaymentBatchLineEventRecord
+            {
+                Id = Guid.NewGuid(),
+                BatchId = batchId,
+                LineId = lineId,
+                Sequence = checked(lastSequence + 1),
+                EventType = PromoterPaymentBatchLineEventType.Reviewed,
+                PreviousDecision = line.Decision,
+                NewDecision = decision,
+                PreviousAmountCentimes = line.ProposedAmountCentimes,
+                NewAmountCentimes = proposedAmountCentimes,
+                Reason = normalizedReason,
+                RecordedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            });
+
+            line.Decision = decision;
+            line.ProposedAmountCentimes = proposedAmountCentimes;
+            line.ReviewReason = normalizedReason;
+
+            await context.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return await LoadSnapshotAsync(context, batchId, token);
+        }, cancellationToken);
+
+    public Task<PromoterPaymentBatchSnapshot> ApproveAsync(
+        Guid batchId,
+        CancellationToken cancellationToken = default) =>
+        _database.WithContextAsync(async (context, token) =>
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(token);
+            var batch = await context.PromoterPaymentBatches
+                .SingleOrDefaultAsync(item => item.Id == batchId, token)
+                ?? throw new KeyNotFoundException("The promoter batch does not exist.");
+            if (batch.Status != PromoterPaymentBatchStatus.Draft)
+                throw new InvalidOperationException("Only a draft batch can be approved.");
+
+            var lines = await context.PromoterPaymentBatchLines
+                .Where(item => item.BatchId == batch.Id)
+                .OrderBy(item => item.SourceDate)
+                .ThenBy(item => item.AllocationDate)
+                .ThenBy(item => item.Id)
+                .ToListAsync(token);
+            var included = lines.Where(item => item.Decision == PromoterPaymentBatchLineDecision.Included).ToArray();
+            if (included.Length == 0)
+                throw new InvalidOperationException("The batch has no included items to approve.");
+
+            var allocationIds = included.Select(item => item.AllocationEntryId).Distinct().ToArray();
+            if (allocationIds.Length != included.Length)
+                throw new InvalidDataException("The draft contains a duplicate allocation.");
+
+            var allocations = await context.SdcClientLedgerEntries
+                .Include(item => item.Context)
+                .Where(item => allocationIds.Contains(item.Id))
+                .ToDictionaryAsync(item => item.Id, token);
+
+            var corrections = await context.SdcClientLedgerEntries.AsNoTracking()
+                .Where(item => item.EntryType == SdcClientLedgerEntryType.Correction
+                    && item.ReversesEntryId.HasValue
+                    && allocationIds.Contains(item.ReversesEntryId.Value))
+                .ToListAsync(token);
+            var correctedByAllocation = corrections
+                .GroupBy(item => item.ReversesEntryId!.Value)
+                .ToDictionary(group => group.Key,
+                    group => group.Aggregate(0L, (sum, item) => checked(sum + item.AmountCentimes)));
+
+            var existingReservations = await (
+                from line in context.PromoterPaymentBatchLines.AsNoTracking()
+                join approvedBatch in context.PromoterPaymentBatches.AsNoTracking()
+                    on line.BatchId equals approvedBatch.Id
+                where allocationIds.Contains(line.AllocationEntryId)
+                    && approvedBatch.Status == PromoterPaymentBatchStatus.Approved
+                    && line.Decision == PromoterPaymentBatchLineDecision.Included
+                group line by line.AllocationEntryId into grouped
+                select new { AllocationEntryId = grouped.Key, Amount = grouped.Sum(item => item.ProposedAmountCentimes) })
+                .ToDictionaryAsync(item => item.AllocationEntryId, item => item.Amount, token);
+
+            var sourceIds = included.Select(item => item.SourceLedgerEntryId).Distinct().ToArray();
+            var sources = await context.LedgerEntries.AsNoTracking()
+                .Where(item => sourceIds.Contains(item.Id))
+                .ToDictionaryAsync(item => item.Id, token);
+
+            var incomingCheques = await context.IncomingLoanCheques.AsNoTracking()
+                .Include(item => item.Events)
+                .Where(item => item.Events.Any(chequeEvent =>
+                    chequeEvent.EventType == IncomingLoanChequeEventType.Collected
+                    && chequeEvent.SdcLedgerEntryId.HasValue
+                    && sourceIds.Contains(chequeEvent.SdcLedgerEntryId.Value)))
+                .ToListAsync(token);
+            var chequeBySource = new Dictionary<Guid, IncomingLoanChequeRecord>();
+            foreach (var cheque in incomingCheques)
+            foreach (var chequeEvent in cheque.Events.Where(item =>
+                item.EventType == IncomingLoanChequeEventType.Collected && item.SdcLedgerEntryId.HasValue))
+            {
+                if (!chequeBySource.TryAdd(chequeEvent.SdcLedgerEntryId!.Value, cheque))
+                    throw new InvalidDataException("An SDC receipt is linked to multiple collected bank-loan cheques.");
+            }
+
+            long total = 0;
+            foreach (var line in included)
+            {
+                if (!allocations.TryGetValue(line.AllocationEntryId, out var allocation)
+                    || allocation.EntryType != SdcClientLedgerEntryType.Allocation
+                    || allocation.Direction != LedgerDirection.Receipt
+                    || allocation.TreasuryAccountId != batch.TreasuryAccountId
+                    || allocation.PartyId != line.ClientPartyId
+                    || allocation.Context?.PromoterPartyId != batch.PromoterPartyId
+                    || allocation.Context.OfficeFileId != line.OfficeFileId)
+                    throw new InvalidOperationException("An allocation's client, promoter, file or account changed; refresh eligibility and create a new draft.");
+
+                if (!sources.TryGetValue(line.SourceLedgerEntryId, out var source)
+                    || source.TreasuryAccountId != batch.TreasuryAccountId
+                    || source.Status != LedgerEntryStatus.Posted
+                    || source.Direction != LedgerDirection.Receipt
+                    || source.OccurredOn != line.SourceDate)
+                    throw new InvalidOperationException("The SDC receipt is no longer posted or no longer matches the saved source snapshot.");
+
+                if (allocation.SourceLedgerEntryId != source.Id
+                    || allocation.OccurredOn != line.AllocationDate)
+                    throw new InvalidOperationException("The saved allocation no longer matches its source receipt or allocation date.");
+
+                var corrected = correctedByAllocation.TryGetValue(allocation.Id, out var correctedAmount)
+                    ? correctedAmount : 0L;
+                var reserved = existingReservations.TryGetValue(allocation.Id, out var reservedAmount)
+                    ? reservedAmount : 0L;
+                var remaining = checked(allocation.AmountCentimes - corrected - reserved);
+                if (corrected < 0 || remaining < 0 || line.ProposedAmountCentimes <= 0
+                    || line.ProposedAmountCentimes > remaining)
+                    throw new InvalidOperationException("The amount available for this allocation changed; refresh eligibility and create a new draft.");
+
+                var isBankLoan = chequeBySource.ContainsKey(source.Id);
+                if (line.SourceType == PromoterPaymentCandidateSourceType.BankLoanAllocation)
+                {
+                    if (!chequeBySource.TryGetValue(source.Id, out var cheque)
+                        || cheque.BorrowerPartyId != allocation.PartyId
+                        || cheque.OfficeFileId != line.OfficeFileId
+                        || (cheque.PromoterPartyId.HasValue && cheque.PromoterPartyId.Value != batch.PromoterPartyId))
+                        throw new InvalidOperationException("The collected bank-loan cheque no longer matches the borrower, file and promoter.");
+                }
+                else if (line.SourceType != PromoterPaymentCandidateSourceType.ClientReceiptAllocation || isBankLoan)
+                {
+                    throw new InvalidOperationException("The saved source type is no longer valid for this SDC receipt.");
+                }
+
+                if (line.ProposedAmountCentimes < line.AvailableAtDraftCentimes
+                    && string.IsNullOrWhiteSpace(line.ReviewReason))
+                    throw new InvalidOperationException("A reason is required for a partial allocation.");
+
+                line.CorrectedAtApprovalCentimes = corrected;
+                line.ReservedAtApprovalCentimes = reserved;
+                line.AvailableAtApprovalCentimes = remaining;
+                total = checked(total + line.ProposedAmountCentimes);
+            }
+
+            if (total <= 0)
+                throw new InvalidOperationException("An approved batch must have a positive total.");
+
+            // Persist the approval-time line snapshot while the parent is
+            // still Draft; database triggers intentionally forbid line updates
+            // after the batch header transitions to Approved.
+            await context.SaveChangesAsync(token);
+
+            batch.TotalAmountCentimes = total;
+            batch.Status = PromoterPaymentBatchStatus.Approved;
+            batch.ApprovedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+            await context.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return await LoadSnapshotAsync(context, batch.Id, token);
+        }, cancellationToken);
+
+    private static string? NormalizeReason(string? reason)
+    {
+        var value = reason?.Trim();
+        if (string.IsNullOrEmpty(value))
+            return null;
+        if (value.Length > 300 || value.Any(char.IsControl))
+            throw new ArgumentException("A review reason must be at most 300 characters and contain no control characters.", nameof(reason));
+        return value;
+    }
+
+    private static async Task<PromoterPaymentBatchSnapshot> LoadSnapshotAsync(
+        OfficeDbContext context,
+        Guid batchId,
+        CancellationToken cancellationToken)
+    {
+        var batch = await context.PromoterPaymentBatches.AsNoTracking()
+            .Include(item => item.PromoterParty)
+            .Include(item => item.Lines)
+            .SingleOrDefaultAsync(item => item.Id == batchId, cancellationToken)
+            ?? throw new KeyNotFoundException("The promoter batch does not exist.");
+
+        var lines = batch.Lines
+            .OrderBy(item => item.SourceDate)
+            .ThenBy(item => item.AllocationDate)
+            .ThenBy(item => item.Id)
+            .Select(item => new PromoterPaymentBatchLineSnapshot(
+                item.Id,
+                item.AllocationEntryId,
+                item.SourceLedgerEntryId,
+                item.SourceType,
+                item.ClientName,
+                item.OfficeFileReference,
+                item.ProjectReference,
+                item.PropertyUnitReference,
+                item.SourceDate,
+                item.AllocationDate,
+                item.SourceReference,
+                item.FundingReference,
+                item.FundingPartyName,
+                item.SourceAmountCentimes,
+                item.OriginalAllocatedAmountCentimes,
+                item.CorrectedAmountCentimes,
+                item.ReservedBeforeDraftCentimes,
+                item.AvailableAtDraftCentimes,
+                item.ProposedAmountCentimes,
+                item.Decision,
+                item.ReviewReason,
+                item.CorrectedAtApprovalCentimes,
+                item.ReservedAtApprovalCentimes,
+                item.AvailableAtApprovalCentimes))
+            .ToArray();
+
+        return new PromoterPaymentBatchSnapshot(
+            batch.Id,
+            batch.PromoterPartyId,
+            batch.PromoterParty?.DisplayName ?? string.Empty,
+            batch.TreasuryAccountId,
+            batch.PeriodStart,
+            batch.PeriodEnd,
+            batch.Status,
+            batch.TotalAmountCentimes,
+            DateTimeOffset.FromUnixTimeMilliseconds(batch.CreatedAtUtcUnixMs),
+            batch.ApprovedAtUtcUnixMs.HasValue
+                ? DateTimeOffset.FromUnixTimeMilliseconds(batch.ApprovedAtUtcUnixMs.Value)
+                : null,
+            lines);
+    }
+}

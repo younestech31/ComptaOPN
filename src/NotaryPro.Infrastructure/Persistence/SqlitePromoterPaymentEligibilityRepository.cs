@@ -78,6 +78,24 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                     group => group.Key,
                     group => group.Aggregate(0L, (total, item) => checked(total + item.AmountCentimes)));
 
+            var reservationRows = allocationIds.Length == 0
+                ? []
+                : await (
+                    from line in context.PromoterPaymentBatchLines.AsNoTracking()
+                    join batch in context.PromoterPaymentBatches.AsNoTracking()
+                        on line.BatchId equals batch.Id
+                    where allocationIds.Contains(line.AllocationEntryId)
+                        && batch.Status == PromoterPaymentBatchStatus.Approved
+                        && line.Decision == PromoterPaymentBatchLineDecision.Included
+                    select new { line.AllocationEntryId, line.ProposedAmountCentimes })
+                    .ToListAsync(token);
+
+            var reservationsByAllocation = reservationRows
+                .GroupBy(item => item.AllocationEntryId)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Aggregate(0L, (total, item) => checked(total + item.ProposedAmountCentimes)));
+
             var clientIds = allocationRecords.Select(item => item.PartyId).Distinct().ToArray();
             var fileIds = allocationRecords
                 .Where(item => item.Context?.OfficeFileId is not null)
@@ -133,9 +151,14 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                 var correctedCentimes = correctionsByAllocation.TryGetValue(allocation.Id, out var corrected)
                     ? corrected
                     : 0L;
-                var remainingCentimes = checked(allocation.AmountCentimes - correctedCentimes);
-                if (correctedCentimes < 0 || remainingCentimes < 0)
-                    throw new InvalidDataException("Client allocation corrections exceed the original allocation amount.");
+                var correctedRemainingCentimes = checked(allocation.AmountCentimes - correctedCentimes);
+                var reservedCentimes = reservationsByAllocation.TryGetValue(allocation.Id, out var reserved)
+                    ? reserved
+                    : 0L;
+                var remainingCentimes = checked(correctedRemainingCentimes - reservedCentimes);
+                if (correctedCentimes < 0 || correctedRemainingCentimes < 0
+                    || reservedCentimes < 0 || remainingCentimes < 0)
+                    throw new InvalidDataException("Corrections or approved batch reservations exceed the original allocation amount.");
                 if (remainingCentimes == 0)
                     continue;
 
@@ -206,6 +229,7 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                     Money.FromCentimes(source.AmountCentimes),
                     Money.FromCentimes(allocation.AmountCentimes),
                     Money.FromCentimes(correctedCentimes),
+                    Money.FromCentimes(reservedCentimes),
                     Money.FromCentimes(remainingCentimes),
                     source.Id,
                     null,

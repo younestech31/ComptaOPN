@@ -25,6 +25,7 @@ public sealed record PromoterPaymentCandidate(
     Money SourceAmount,
     Money OriginalAllocatedAmount,
     Money CorrectedAmount,
+    Money ReservedAmount,
     Money EligibleAmount,
     Guid? SourceLedgerEntryId,
     Guid? DepositId,

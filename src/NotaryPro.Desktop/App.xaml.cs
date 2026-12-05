@@ -150,10 +150,13 @@ public partial class App : System.Windows.Application
                 clock);
             var promoterPaymentEligibility = new PromoterPaymentEligibilityService(
                 new SqlitePromoterPaymentEligibilityRepository(_database!));
+            var promoterPaymentBatches = new PromoterPaymentBatchService(
+                promoterPaymentEligibility,
+                new SqlitePromoterPaymentBatchRepository(_database!));
             var viewModel = new MainWindowViewModel(
                 workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger,
                 partyFileRoles, incomingLoanCheques, officeDeposits, taxVerifications, depositSettlements,
-                promoterPaymentEligibility);
+                promoterPaymentEligibility, promoterPaymentBatches);
 
             await viewModel.InitializeAsync();
 
