@@ -319,10 +319,8 @@ public sealed class PromoterPaymentEligibilityTests
                 using var invalidReview = connection.CreateCommand();
                 invalidReview.CommandText = """
                     UPDATE promoter_payment_batch_lines
-                    SET decision = 'Excluded', review_reason = NULL
-                    WHERE id = $lineId;
+                    SET decision = 'Excluded', review_reason = NULL;
                     """;
-                invalidReview.Parameters.AddWithValue("$lineId", secondLine.Id.ToString("D"));
                 Assert.Throws<SqliteException>(() => invalidReview.ExecuteNonQuery());
             }
 
