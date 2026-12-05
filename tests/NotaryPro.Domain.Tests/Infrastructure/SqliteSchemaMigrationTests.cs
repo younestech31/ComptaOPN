@@ -49,6 +49,16 @@ public sealed class SqliteSchemaMigrationTests
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'promoter_payment_batch_deposit_net_lines';"));
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'promoter_payment_batch_deposit_net_line_events';"));
             Assert.Equal(1L, ExecuteScalarLong(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'deposit_settlement_cheque_batch_events';"));
+            Assert.True(ExecuteScalarLong(connection, """
+                SELECT instr(sql, 'promoter_payment_batch_deposit_net_lines')
+                FROM sqlite_master
+                WHERE type = 'trigger' AND name = 'TR_promoter_payment_batches_approve_validated';
+                """) > 0);
+            Assert.True(ExecuteScalarLong(connection, """
+                SELECT instr(sql, 'promoter_payment_batch_deposit_net_lines')
+                FROM sqlite_master
+                WHERE type = 'trigger' AND name = 'TR_promoter_payment_cheques_insert_approved_batch_only';
+                """) > 0);
         }
         finally
         {
