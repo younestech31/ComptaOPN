@@ -47,6 +47,7 @@ public sealed class TaxVerificationTests
                 LedgerDirection.Receipt, Money.FromDinars(250000m),
                 new DateOnly(2026, 11, 28), "SYN-TAX-SOURCE-001", null, CancellationToken);
             await sdcLedger.PostAsync(sourceReceipt.Id, "SYN-TAX-SOURCE-EVIDENCE-001", CancellationToken);
+            var sdcBalanceBeforeDeposit = await sdcLedger.GetPostedBalanceAsync(CancellationToken);
             var deposit = await depositService.RegisterDepositAsync(
                 TreasuryAccountCode.SDC, file.Id, depositor.Id, rightsHolder.Id, beneficiary.Id,
                 Money.FromDinars(250000m), new DateOnly(2026, 11, 28),
@@ -78,7 +79,7 @@ public sealed class TaxVerificationTests
             Assert.Contains(roles, item => item.PartyId == taxOffice.Id && item.Role == PartyFileRoleType.TaxCollector);
 
             Assert.Equal(Money.Zero, await opnLedger.GetPostedBalanceAsync(CancellationToken));
-            Assert.Equal(Money.Zero, await sdcLedger.GetPostedBalanceAsync(CancellationToken));
+            Assert.Equal(sdcBalanceBeforeDeposit, await sdcLedger.GetPostedBalanceAsync(CancellationToken));
 
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 taxService.RegisterAsync(
