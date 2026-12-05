@@ -151,6 +151,28 @@ public sealed class OfficeDepositTests
             var stored = await service.GetAsync(deposit.Id, CancellationToken);
             Assert.NotNull(stored);
             Assert.Equal(receipt.Id, stored.SourceLedgerEntryId);
+
+            using var verification = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
+            using (var unlink = verification.CreateCommand())
+            {
+                unlink.CommandText = "UPDATE office_deposits SET source_ledger_entry_id = NULL WHERE id = $depositId;";
+                unlink.Parameters.AddWithValue("$depositId", deposit.Id.ToString("D"));
+                Assert.Throws<SqliteException>(() => unlink.ExecuteNonQuery());
+            }
+
+            using (var mutateReceipt = verification.CreateCommand())
+            {
+                mutateReceipt.CommandText = "UPDATE ledger_entries SET amount_centimes = amount_centimes + 1 WHERE id = $entryId;";
+                mutateReceipt.Parameters.AddWithValue("$entryId", receipt.Id.ToString("D"));
+                Assert.Throws<SqliteException>(() => mutateReceipt.ExecuteNonQuery());
+            }
+
+            using (var deleteReceipt = verification.CreateCommand())
+            {
+                deleteReceipt.CommandText = "DELETE FROM ledger_entries WHERE id = $entryId;";
+                deleteReceipt.Parameters.AddWithValue("$entryId", receipt.Id.ToString("D"));
+                Assert.Throws<SqliteException>(() => deleteReceipt.ExecuteNonQuery());
+            }
         }
         finally
         {
