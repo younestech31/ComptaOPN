@@ -275,8 +275,10 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                         "لا يوجد شيك صافٍ موجب مرتبط بالتسوية.",
                     OfficeDepositStatus.SettlementPrepared when netCheque!.Events.Count > 0 =>
                         "بدأت دورة شيك الصافي بالفعل؛ يُستبعد من دفعة أخرى منعاً لازدواج الدفع.",
-                    OfficeDepositStatus.SettlementPrepared =>
+                    OfficeDepositStatus.SettlementPrepared when deposit.SourceLedgerEntryId is null =>
                         "الوديعة مسجلة كالتزام، لكنها لا ترتبط حالياً بقيد قبض SDC مرحّل؛ لا تُحتسب ضمن الأموال المحصلة حتى يثبت مصدر التحصيل.",
+                    OfficeDepositStatus.SettlementPrepared =>
+                        "مصدر قبض SDC مثبت، لكن صافي الوديعة ما زال محجوباً حتى تنفيذ مسار حجزه داخل دفعة المرقي وإثبات صرف الشيك المجمع؛ لا يجوز إصدار شيك الصافي مستقلاً.",
                     OfficeDepositStatus.Settled =>
                         "تمت تسوية الوديعة؛ لا يجوز إعادة إدراج صافيها في دفعة أخرى.",
                     OfficeDepositStatus.Cancelled =>

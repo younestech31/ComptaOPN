@@ -221,7 +221,7 @@ public sealed class PromoterPaymentEligibilityTests
     }
 
     [Fact]
-    public async Task NetDepositForPromoter_IsShownAsBlockedUntilPostedSdcSourceIsLinked()
+    public async Task NetDepositForPromoter_RemainsBlockedAfterSourceReceiptUntilAggregateBatchFlowExists()
     {
         var path = NewDatabasePath();
         try
@@ -242,11 +242,18 @@ public sealed class PromoterPaymentEligibilityTests
             var settlementService = new DepositSettlementService(
                 deposits, verificationRepository,
                 new SqliteDepositSettlementRepository(database), clock);
+            var sdcLedger = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
+            var sourceReceipt = await sdcLedger.RegisterPendingAsync(
+                LedgerDirection.Receipt, Money.FromDinars(80000m),
+                new DateOnly(2026, 12, 2), "SYN-ELIGIBILITY-NET-DEPOSIT-SOURCE", null, CancellationToken);
+            await sdcLedger.PostAsync(
+                sourceReceipt.Id, "SYN-ELIGIBILITY-NET-DEPOSIT-SOURCE-EVIDENCE", CancellationToken);
 
             var deposit = await depositService.RegisterDepositAsync(
                 TreasuryAccountCode.SDC, file.Id, depositor.Id, promoter.Id, promoter.Id,
                 Money.FromDinars(80000m), new DateOnly(2026, 12, 2),
-                "SYN-ELIGIBILITY-NET-DEPOSIT-001", "Synthetic deposit with net balance", CancellationToken);
+                "SYN-ELIGIBILITY-NET-DEPOSIT-001", "Synthetic deposit with net balance",
+                CancellationToken, sourceReceipt.Id);
             await taxService.RegisterAsync(
                 deposit.Id, "SYN-ELIGIBILITY-TAX-DOC-001", new DateOnly(2026, 12, 2),
                 taxOffice.Id, Money.FromDinars(5000m), null, CancellationToken);
@@ -261,7 +268,9 @@ public sealed class PromoterPaymentEligibilityTests
             var blocked = Assert.Single(result.BlockedItems);
             Assert.Equal(PromoterPaymentCandidateSourceType.DepositNet, blocked.SourceType);
             Assert.Equal(Money.FromDinars(75000m), blocked.Amount);
-            Assert.Contains("قيد قبض SDC", blocked.Reason);
+            Assert.Contains("محجوباً", blocked.Reason);
+            Assert.Contains("دفعة المرقي", blocked.Reason);
+            Assert.Equal(sourceReceipt.Id, deposit.SourceLedgerEntryId);
         }
         finally
         {
