@@ -150,14 +150,14 @@ public static class PromoterPaymentReportPrinter
         {
             Margin = new Thickness(1),
             FontSize = header ? 9 : 8,
-            FontWeight = header ? FontWeights.Bold : FontWeights.Normal
+            FontWeight = header ? FontWeights.Bold : FontWeights.Normal,
+            TextAlignment = TextAlignment.Right
         })
         {
             Padding = new Thickness(4),
             BorderBrush = Brushes.Gray,
             BorderThickness = new Thickness(0.35),
-            Background = header ? Brushes.LightGray : Brushes.Transparent,
-            TextAlignment = TextAlignment.Right
+            Background = header ? Brushes.LightGray : Brushes.Transparent
         };
         return cell;
     }
