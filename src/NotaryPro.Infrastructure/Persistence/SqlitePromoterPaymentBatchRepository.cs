@@ -384,8 +384,16 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 .ThenBy(item => item.AllocationDate)
                 .ThenBy(item => item.Id)
                 .ToListAsync(token);
+            var depositNetLines = await context.PromoterPaymentBatchDepositNetLines
+                .Where(item => item.BatchId == batch.Id)
+                .OrderBy(item => item.SourceDate)
+                .ThenBy(item => item.Id)
+                .ToListAsync(token);
             var included = lines.Where(item => item.Decision == PromoterPaymentBatchLineDecision.Included).ToArray();
-            if (included.Length == 0)
+            var includedDepositNetLines = depositNetLines
+                .Where(item => item.Decision == PromoterPaymentBatchLineDecision.Included)
+                .ToArray();
+            if (included.Length + includedDepositNetLines.Length == 0)
                 throw new InvalidOperationException("The batch has no included items to approve.");
 
             var allocationIds = included.Select(item => item.AllocationEntryId).Distinct().ToArray();
@@ -493,6 +501,103 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 line.ReservedAtApprovalCentimes = reserved;
                 line.AvailableAtApprovalCentimes = remaining;
                 total = checked(total + line.ProposedAmountCentimes);
+            }
+
+            if (includedDepositNetLines.Length > 0)
+            {
+                var netChequeIds = includedDepositNetLines.Select(item => item.SettlementChequeId).ToArray();
+                if (netChequeIds.Distinct().Count() != netChequeIds.Length)
+                    throw new InvalidDataException("The draft contains a duplicate net settlement cheque.");
+
+                var netDepositIds = includedDepositNetLines.Select(item => item.DepositId).Distinct().ToArray();
+                var netSourceIds = includedDepositNetLines.Select(item => item.SourceLedgerEntryId).Distinct().ToArray();
+
+                var netDeposits = await context.OfficeDeposits.AsNoTracking()
+                    .Where(item => netDepositIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var netSettlements = await context.DepositSettlements.AsNoTracking()
+                    .Where(item => netDepositIds.Contains(item.DepositId))
+                    .ToDictionaryAsync(item => item.DepositId, token);
+                var netCheques = await context.DepositSettlementCheques.AsNoTracking()
+                    .Where(item => netChequeIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var netSources = await context.LedgerEntries.AsNoTracking()
+                    .Where(item => netSourceIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var individuallyTouchedCheques = await context.DepositSettlementChequeEvents.AsNoTracking()
+                    .Where(item => netChequeIds.Contains(item.ChequeId))
+                    .Select(item => item.ChequeId)
+                    .Distinct()
+                    .ToArrayAsync(token);
+                var alreadyBatchedCheques = await context.DepositSettlementChequeBatchEvents.AsNoTracking()
+                    .Where(item => netChequeIds.Contains(item.ChequeId))
+                    .Select(item => item.ChequeId)
+                    .Distinct()
+                    .ToArrayAsync(token);
+
+                var netAccount = await context.TreasuryAccounts.AsNoTracking()
+                    .SingleOrDefaultAsync(item => item.Id == batch.TreasuryAccountId, token);
+                if (netAccount is null || netAccount.Code != TreasuryAccountCode.SDC || !netAccount.IsActive)
+                    throw new InvalidOperationException("Deposit-net amounts can only be approved against the active SDC treasury account.");
+
+                var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                foreach (var line in includedDepositNetLines)
+                {
+                    if (!netDeposits.TryGetValue(line.DepositId, out var deposit)
+                        || !netSettlements.TryGetValue(line.DepositId, out var settlement)
+                        || !netCheques.TryGetValue(line.SettlementChequeId, out var netCheque)
+                        || !netSources.TryGetValue(line.SourceLedgerEntryId, out var source))
+                        throw new InvalidOperationException("A deposit-net batch line references missing financial records; refresh eligibility and create a new draft.");
+
+                    if (deposit.Status != OfficeDepositStatus.SettlementPrepared
+                        || deposit.TreasuryAccountId != batch.TreasuryAccountId
+                        || deposit.RightsHolderPartyId != batch.PromoterPartyId
+                        || (deposit.BeneficiaryPartyId.HasValue && deposit.BeneficiaryPartyId.Value != batch.PromoterPartyId)
+                        || deposit.SourceLedgerEntryId != source.Id
+                        || deposit.OfficeFileId != line.OfficeFileId
+                        || deposit.OccurredOn != line.SourceDate
+                        || !string.Equals(deposit.Reference, line.SourceReference, StringComparison.Ordinal)
+                        || settlement.DepositId != deposit.Id
+                        || settlement.OriginalAmountCentimes != deposit.OriginalAmountCentimes
+                        || settlement.OriginalAmountCentimes != line.SourceAmountCentimes
+                        || settlement.TaxAmountCentimes != line.TaxAmountCentimes
+                        || settlement.NetAmountCentimes != line.NetAmountCentimes
+                        || line.AvailableAtDraftCentimes != line.NetAmountCentimes
+                        || line.ProposedAmountCentimes != line.NetAmountCentimes
+                        || netCheque.SettlementId != settlement.Id
+                        || netCheque.ChequeType != DepositSettlementChequeType.Net
+                        || netCheque.TreasuryAccountId != batch.TreasuryAccountId
+                        || netCheque.PayeePartyId != deposit.RightsHolderPartyId
+                        || netCheque.AmountCentimes != line.NetAmountCentimes
+                        || source.TreasuryAccountId != batch.TreasuryAccountId
+                        || source.Status != LedgerEntryStatus.Posted
+                        || source.Direction != LedgerDirection.Receipt
+                        || source.AmountCentimes != deposit.OriginalAmountCentimes)
+                        throw new InvalidOperationException("A deposit-net batch line no longer matches its verified deposit, posted SDC source receipt or net settlement cheque.");
+
+                    if (individuallyTouchedCheques.Contains(netCheque.Id)
+                        || alreadyBatchedCheques.Contains(netCheque.Id))
+                        throw new InvalidOperationException("A net settlement cheque has already entered an individual or promoter-batch lifecycle and cannot be reserved again.");
+
+                    line.ReservedAtApprovalCentimes = 0;
+                    line.AvailableAtApprovalCentimes = line.NetAmountCentimes;
+                    context.DepositSettlementChequeBatchEvents.Add(new DepositSettlementChequeBatchEventRecord
+                    {
+                        Id = Guid.NewGuid(),
+                        ChequeId = netCheque.Id,
+                        TreasuryAccountId = batch.TreasuryAccountId,
+                        Sequence = 1,
+                        EventType = DepositSettlementChequeBatchEventType.ConsolidatedIntoPromoterBatch,
+                        OccurredAtUtcUnixMs = now,
+                        RecordedAtUtcUnixMs = now,
+                        PromoterPaymentBatchId = batch.Id,
+                        PromoterPaymentBatchLineId = line.Id,
+                        PromoterPaymentChequeId = null,
+                        EvidenceReference = null
+                    });
+
+                    total = checked(total + line.ProposedAmountCentimes);
+                }
             }
 
             if (total <= 0)
