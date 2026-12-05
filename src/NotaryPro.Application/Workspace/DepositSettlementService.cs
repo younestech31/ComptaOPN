@@ -67,21 +67,29 @@ public sealed class DepositSettlementService(
             foreach (var cheque in cheques)
             {
                 var events = await _settlements.ListChequeEventsAsync(cheque.Id, cancellationToken);
-                var orderedEvents = events.OrderBy(item => item.Sequence).ToArray();
-                var latest = orderedEvents.LastOrDefault();
-                var latestIssue = orderedEvents.LastOrDefault(item =>
+                var batchEvents = await _settlements.ListChequeBatchEventsAsync(cheque.Id, cancellationToken);
+                var latest = events.OrderBy(item => item.Sequence).LastOrDefault();
+                var latestBatchEvent = batchEvents.OrderBy(item => item.Sequence).LastOrDefault();
+                var latestIssue = events.LastOrDefault(item =>
                     item.EventType == DepositSettlementChequeEventType.Issued);
-                var status = latest is null
-                    ? DepositSettlementChequeStatus.Draft
-                    : DepositSettlementChequeEvent.ToStatus(latest.EventType);
-
+                var useBatchEvent = latestBatchEvent is not null
+                    && (latest is null || latestBatchEvent.Sequence > latest.Sequence);
+                var status = useBatchEvent
+                    ? latestBatchEvent!.EventType == DepositSettlementChequeBatchEventType.PaidThroughPromoterBatch
+                        ? DepositSettlementChequeStatus.PaidThroughPromoterBatch
+                        : DepositSettlementChequeStatus.ConsolidatedIntoPromoterBatch
+                    : latest is null
+                        ? DepositSettlementChequeStatus.Draft
+                        : DepositSettlementChequeEvent.ToStatus(latest.EventType);
                 chequeSnapshots.Add(new DepositSettlementChequeSnapshot(
                     cheque,
                     status,
                     latestIssue?.ChequeNumber,
                     latestIssue?.ChequeDate,
-                    latest?.EvidenceReference,
-                    latest?.Notes));
+                    useBatchEvent ? latestBatchEvent!.EvidenceReference : latest?.EvidenceReference,
+                    useBatchEvent ? null : latest?.Notes,
+                    useBatchEvent ? latestBatchEvent!.PromoterPaymentBatchId : null,
+                    useBatchEvent ? latestBatchEvent!.PromoterPaymentChequeId : null));
             }
 
             snapshots.Add(new DepositSettlementSnapshot(settlement, chequeSnapshots));
@@ -104,6 +112,9 @@ public sealed class DepositSettlementService(
         var cheque = await _settlements.GetChequeAsync(chequeId, cancellationToken)
             ?? throw new KeyNotFoundException($"Settlement cheque '{chequeId}' does not exist.");
         var events = await _settlements.ListChequeEventsAsync(chequeId, cancellationToken);
+        var batchEvents = await _settlements.ListChequeBatchEventsAsync(chequeId, cancellationToken);
+        if (batchEvents.Count > 0)
+            throw new InvalidOperationException("A net cheque consolidated into a promoter batch cannot be issued or cleared individually.");
         var latest = events.OrderBy(item => item.Sequence).LastOrDefault();
         var currentStatus = latest is null
             ? DepositSettlementChequeStatus.Draft

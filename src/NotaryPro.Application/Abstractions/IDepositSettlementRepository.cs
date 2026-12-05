@@ -27,6 +27,10 @@ public interface IDepositSettlementRepository
         Guid chequeId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<DepositSettlementChequeBatchEvent>> ListChequeBatchEventsAsync(
+        Guid chequeId,
+        CancellationToken cancellationToken = default);
+
     Task AppendChequeEventAsync(
         DepositSettlementChequeEvent chequeEvent,
         CancellationToken cancellationToken = default);

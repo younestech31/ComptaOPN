@@ -623,8 +623,8 @@
                                 <DataGridTextColumn Header="مرجع التمويل" Binding="{Binding FundingReference}" Width="140" />
                                 <DataGridTextColumn Header="البنك" Binding="{Binding FundingPartyName}" Width="150" />
                                 <DataGridTextColumn Header="الأصل (دج)" Binding="{Binding SourceAmountText}" Width="110" />
-                                <DataGridTextColumn Header="التخصيص" Binding="{Binding OriginalAllocatedAmountText}" Width="110" />
-                                <DataGridTextColumn Header="التصحيح" Binding="{Binding CorrectedAmountText}" Width="100" />
+                                <DataGridTextColumn Header="القيمة المرجعية (دج)" Binding="{Binding OriginalAllocatedAmountText}" Width="120" />
+                                <DataGridTextColumn Header="التصحيح / الضريبة" Binding="{Binding CorrectedAmountText}" Width="120" />
                                 <DataGridTextColumn Header="المحجوز بدفعات معتمدة" Binding="{Binding ReservedAmountText}" Width="125" />
                                 <DataGridTextColumn Header="المتاح حالياً (دج)" Binding="{Binding EligibleAmountText}" Width="130" />
                             </DataGrid.Columns>
@@ -682,8 +682,8 @@
                                 <DataGridTextColumn Header="تاريخ المصدر" Binding="{Binding SourceDateText}" Width="105" />
                                 <DataGridTextColumn Header="تاريخ التخصيص" Binding="{Binding AllocationDateText}" Width="105" />
                                 <DataGridTextColumn Header="مرجع المقبوض" Binding="{Binding SourceReference}" Width="160" />
-                                <DataGridTextColumn Header="أصل التخصيص" Binding="{Binding OriginalAllocatedAmountText}" Width="115" />
-                                <DataGridTextColumn Header="التصحيحات" Binding="{Binding CorrectedAmountText}" Width="105" />
+                                <DataGridTextColumn Header="القيمة المرجعية" Binding="{Binding OriginalAllocatedAmountText}" Width="120" />
+                                <DataGridTextColumn Header="التصحيحات / الضريبة" Binding="{Binding CorrectedAmountText}" Width="135" />
                                 <DataGridTextColumn Header="محجوز سابقاً" Binding="{Binding ReservedBeforeDraftAmountText}" Width="115" />
                                 <DataGridTextColumn Header="المتاح عند المسودة" Binding="{Binding AvailableAmountText}" Width="130" />
                                 <DataGridTextColumn Header="المبلغ المقترح" Binding="{Binding ProposedAmountText}" Width="120" />
@@ -691,6 +691,7 @@
                                 <DataGridTextColumn Header="سبب المراجعة" Binding="{Binding ReviewReason}" Width="*" />
                             </DataGrid.Columns>
                         </DataGrid>
+                        <TextBlock Text="ملاحظة: صافي الوديعة غير قابل للتجزئة في دفعة المرقي؛ يُدرج بكامل قيمة شيك الصافي أو يُستبعد/يؤجل مع السبب. مبلغ الضريبة يبقى في مساره المستقل ولا يدخل شيك المرقي." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <TextBlock Text="تعديل قرار العنصر المحدد" FontWeight="SemiBold" />
                         <Grid Margin="0,4,0,8">
                             <Grid.ColumnDefinitions>

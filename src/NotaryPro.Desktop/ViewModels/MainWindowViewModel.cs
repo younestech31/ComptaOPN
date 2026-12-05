@@ -2267,15 +2267,20 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             PromoterPaymentBatchLineRows.Add(new PromoterPaymentBatchLineRow(
                 line.Id,
-                line.ClientName,
+                line.ClientName ?? "وديعة",
                 line.OfficeFileReference,
                 line.ProjectReference ?? string.Empty,
                 line.PropertyUnitReference ?? string.Empty,
-                line.SourceType == PromoterPaymentCandidateSourceType.BankLoanAllocation ? "قرض بنكي محصّل" : "مقبوض زبون",
+                line.SourceType switch
+                {
+                    PromoterPaymentCandidateSourceType.BankLoanAllocation => "قرض بنكي محصّل",
+                    PromoterPaymentCandidateSourceType.DepositNet => "صافي وديعة",
+                    _ => "مقبوض زبون"
+                },
                 line.FundingPartyName ?? string.Empty,
                 line.FundingReference ?? string.Empty,
                 line.SourceDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("fr-FR")),
-                line.AllocationDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("fr-FR")),
+                line.AllocationDate?.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("fr-FR")) ?? "—",
                 line.SourceReference,
                 (line.OriginalAllocatedAmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                 (line.CorrectedAmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
@@ -2460,13 +2465,16 @@ public sealed class MainWindowViewModel : ObservableObject
                 line.FundingReference
             }.Where(value => !string.IsNullOrWhiteSpace(value)));
             PromoterPaymentReportLineRows.Add(new PromoterPaymentReportLineRow(
-                line.ClientName,
+                line.ClientName ?? "وديعة",
                 line.OfficeFileReference,
                 line.ProjectReference ?? "—",
                 line.PropertyUnitReference ?? "—",
-                line.SourceType == PromoterPaymentCandidateSourceType.BankLoanAllocation
-                    ? "قرض بنكي محصّل"
-                    : "مقبوض زبون",
+                line.SourceType switch
+                {
+                    PromoterPaymentCandidateSourceType.BankLoanAllocation => "قرض بنكي محصّل",
+                    PromoterPaymentCandidateSourceType.DepositNet => "صافي وديعة",
+                    _ => "مقبوض زبون"
+                },
                 string.IsNullOrWhiteSpace(funding) ? "—" : funding,
                 line.SourceReference,
                 (line.ProposedAmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR"))));
@@ -2692,7 +2700,7 @@ public sealed class MainWindowViewModel : ObservableObject
                     item.ProjectReference ?? "—",
                     item.PropertyUnitReference ?? "—",
                     item.SourceDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
-                    item.AllocationDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                    item.AllocationDate?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? "—",
                     item.SourceReference,
                     item.FundingReference ?? "—",
                     item.FundingPartyName ?? "—",

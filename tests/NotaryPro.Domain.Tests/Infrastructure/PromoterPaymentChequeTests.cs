@@ -172,6 +172,193 @@ public sealed class PromoterPaymentChequeTests
     }
 
     [Fact]
+    public async Task NetDepositIsPaidOnlyThroughAggregatePromoterCheque_AndSettlementWaitsForTaxCheque()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+            var clock = new FixedClock(new DateTimeOffset(2026, 12, 5, 10, 0, 0, TimeSpan.Zero));
+            var parties = new SqliteSdcClientSubledgerRepository(database);
+            var depositor = await AddPartyAsync(parties, "Synthetic Net Deposit Payer", PartyType.Individual, clock);
+            var promoter = await AddPartyAsync(parties, "Synthetic Net Deposit Promoter", PartyType.Organization, clock);
+            var taxOffice = await AddPartyAsync(parties, "Synthetic Net Deposit Tax Office", PartyType.Organization, clock);
+            var file = await AddFileAsync(database, "SYN-NET-BATCH-FILE-001", clock);
+
+            var sdc = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
+            var deposits = new SqliteOfficeDepositRepository(database);
+            var depositService = new OfficeDepositService(deposits, clock);
+            var verificationRepository = new SqliteTaxVerificationRepository(database);
+            var taxService = new TaxVerificationService(deposits, verificationRepository, clock);
+            var settlementRepository = new SqliteDepositSettlementRepository(database);
+            var settlementService = new DepositSettlementService(
+                deposits, verificationRepository, settlementRepository, clock);
+
+            var sourceReceipt = await RegisterAndPostAsync(
+                sdc, 80000m, "SYN-NET-BATCH-SOURCE-001");
+            var allocationReceipt = await RegisterAndPostAsync(
+                sdc, 20000m, "SYN-NET-BATCH-CLIENT-RECEIPT-001");
+            var subledger = new SdcClientSubledgerService(parties, clock);
+            await subledger.AllocateReceiptAsync(
+                depositor.Id, allocationReceipt.Id, Money.FromDinars(20000m),
+                new DateOnly(2026, 12, 2), "SYN-NET-BATCH-CLIENT-ALLOCATION-001",
+                null, CancellationToken, file.Id, promoter.Id, null,
+                "SYN-NET-BATCH-PROJECT-001", "SYN-NET-BATCH-UNIT-001");
+            var deposit = await depositService.RegisterDepositAsync(
+                TreasuryAccountCode.SDC, file.Id, depositor.Id, promoter.Id, promoter.Id,
+                Money.FromDinars(80000m), new DateOnly(2026, 12, 2),
+                "SYN-NET-BATCH-DEPOSIT-001", "Synthetic net-deposit batch test",
+                CancellationToken, sourceReceipt.Id);
+            await taxService.RegisterAsync(
+                deposit.Id, "SYN-NET-BATCH-TAX-DOC-001", new DateOnly(2026, 12, 3),
+                taxOffice.Id, Money.FromDinars(5000m), null, CancellationToken);
+
+            var settlement = await settlementService.PrepareAsync(deposit.Id, CancellationToken);
+            Assert.Equal(Money.FromDinars(75000m), settlement.NetAmount);
+            var settlementCheques = await settlementRepository.ListChequesAsync(settlement.Id, CancellationToken);
+            var netCheque = Assert.Single(
+                settlementCheques, item => item.ChequeType == DepositSettlementChequeType.Net);
+            var taxCheque = Assert.Single(
+                settlementCheques, item => item.ChequeType == DepositSettlementChequeType.Tax);
+
+            var batchService = new PromoterPaymentBatchService(
+                new PromoterPaymentEligibilityService(
+                    new SqlitePromoterPaymentEligibilityRepository(database)),
+                new SqlitePromoterPaymentBatchRepository(database));
+            var promoterChequeService = new PromoterPaymentChequeService(
+                batchService, new SqlitePromoterPaymentChequeRepository(database));
+
+            var draft = await batchService.CreateDraftAsync(
+                promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+            Assert.Equal(2, draft.Lines.Count);
+            var draftLine = Assert.Single(
+                draft.Lines, item => item.SourceType == PromoterPaymentCandidateSourceType.DepositNet);
+            var allocationDraftLine = Assert.Single(
+                draft.Lines, item => item.SourceType == PromoterPaymentCandidateSourceType.ClientReceiptAllocation);
+            Assert.Equal(netCheque.Id, draftLine.SettlementChequeId);
+            Assert.Equal(Money.FromDinars(75000m).Centimes, draftLine.ProposedAmountCentimes);
+            Assert.Equal(Money.FromDinars(20000m).Centimes, allocationDraftLine.ProposedAmountCentimes);
+
+            var approved = await batchService.ApproveAsync(draft.Id, CancellationToken);
+            Assert.Equal(PromoterPaymentBatchStatus.Approved, approved.Status);
+            Assert.Equal(Money.FromDinars(95000m).Centimes, approved.TotalAmountCentimes);
+
+            var aggregateCheque = await promoterChequeService.IssueAsync(
+                approved.Id, "SYN-NET-BATCH-PROMOTER-CHQ-001",
+                new DateOnly(2026, 12, 5), CancellationToken);
+            Assert.Equal(promoter.Id, aggregateCheque.PayeePartyId);
+            Assert.Equal(Money.FromDinars(95000m).Centimes, aggregateCheque.AmountCentimes);
+            var report = await promoterChequeService.GetReportAsync(approved.Id, CancellationToken);
+            Assert.Equal(Money.FromDinars(95000m).Centimes, report.TotalAmountCentimes);
+            Assert.Equal(
+                report.TotalAmountCentimes,
+                report.Lines.Aggregate(0L, (sum, item) => checked(sum + item.ProposedAmountCentimes)));
+            Assert.Equal(2, report.Lines.Count);
+            var reportLine = Assert.Single(
+                report.Lines, item => item.SourceType == PromoterPaymentCandidateSourceType.DepositNet);
+            Assert.Contains(report.Lines,
+                item => item.SourceType == PromoterPaymentCandidateSourceType.ClientReceiptAllocation);
+            Assert.Null(reportLine.ClientName);
+            Assert.Null(reportLine.AllocationDate);
+            Assert.Equal(netCheque.Id, reportLine.SettlementChequeId);
+
+            await promoterChequeService.RecordLifecycleEventAsync(
+                approved.Id, PromoterPaymentChequeEventType.Delivered,
+                "SYN-NET-BATCH-AGGREGATE-DELIVERY-001", null, null, CancellationToken);
+            var aggregateDebit = await sdc.RegisterPendingAsync(
+                LedgerDirection.Disbursement, Money.FromDinars(95000m),
+                new DateOnly(2026, 12, 5), "SYN-NET-BATCH-AGGREGATE-DEBIT-001",
+                null, CancellationToken);
+            await sdc.PostAsync(
+                aggregateDebit.Id, "SYN-NET-BATCH-AGGREGATE-DEBIT-EVIDENCE-001", CancellationToken);
+            var balanceBeforeAggregateClearEvent = await sdc.GetPostedBalanceAsync(CancellationToken);
+
+            await promoterChequeService.RecordLifecycleEventAsync(
+                approved.Id, PromoterPaymentChequeEventType.Cleared,
+                "SYN-NET-BATCH-AGGREGATE-CLEAR-001", null, aggregateDebit.Id, CancellationToken);
+            Assert.Equal(balanceBeforeAggregateClearEvent, await sdc.GetPostedBalanceAsync(CancellationToken));
+
+            var batchEvents = await settlementRepository.ListChequeBatchEventsAsync(netCheque.Id, CancellationToken);
+            Assert.Collection(batchEvents,
+                item =>
+                {
+                    Assert.Equal(1, item.Sequence);
+                    Assert.Equal(DepositSettlementChequeBatchEventType.ConsolidatedIntoPromoterBatch, item.EventType);
+                    Assert.Equal(approved.Id, item.PromoterPaymentBatchId);
+                    Assert.Equal(draftLine.Id, item.PromoterPaymentBatchLineId);
+                    Assert.Null(item.PromoterPaymentChequeId);
+                },
+                item =>
+                {
+                    Assert.Equal(2, item.Sequence);
+                    Assert.Equal(DepositSettlementChequeBatchEventType.PaidThroughPromoterBatch, item.EventType);
+                    Assert.Equal(approved.Id, item.PromoterPaymentBatchId);
+                    Assert.Equal(aggregateCheque.Id, item.PromoterPaymentChequeId);
+                    Assert.Equal("SYN-NET-BATCH-AGGREGATE-CLEAR-001", item.EvidenceReference);
+                });
+            Assert.Empty(await settlementRepository.ListChequeEventsAsync(netCheque.Id, CancellationToken));
+
+            var afterNetBatchPayment = await depositService.GetAsync(deposit.Id, CancellationToken);
+            Assert.NotNull(afterNetBatchPayment);
+            Assert.Equal(OfficeDepositStatus.SettlementPrepared, afterNetBatchPayment.Status);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                settlementService.RecordChequeEventAsync(
+                    netCheque.Id, DepositSettlementChequeEventType.Issued,
+                    clock.UtcNow, "SYN-NET-BATCH-INDIVIDUAL-CHQ-001",
+                    new DateOnly(2026, 12, 5), null, null, null, CancellationToken));
+
+            await settlementService.RecordChequeEventAsync(
+                taxCheque.Id, DepositSettlementChequeEventType.Issued,
+                clock.UtcNow, "SYN-NET-BATCH-TAX-CHQ-001",
+                new DateOnly(2026, 12, 5), null, null, null, CancellationToken);
+            await settlementService.RecordChequeEventAsync(
+                taxCheque.Id, DepositSettlementChequeEventType.Delivered,
+                clock.UtcNow.AddMinutes(1), null, null,
+                "SYN-NET-BATCH-TAX-DELIVERY-001", null, null, CancellationToken);
+            var taxDebit = await sdc.RegisterPendingAsync(
+                LedgerDirection.Disbursement, Money.FromDinars(5000m),
+                new DateOnly(2026, 12, 5), "SYN-NET-BATCH-TAX-DEBIT-001",
+                null, CancellationToken);
+            await sdc.PostAsync(taxDebit.Id, "SYN-NET-BATCH-TAX-DEBIT-EVIDENCE-001", CancellationToken);
+            var balanceBeforeTaxClearEvent = await sdc.GetPostedBalanceAsync(CancellationToken);
+            await settlementService.RecordChequeEventAsync(
+                taxCheque.Id, DepositSettlementChequeEventType.Cleared,
+                clock.UtcNow.AddMinutes(2), null, null,
+                "SYN-NET-BATCH-TAX-CLEAR-001", null, taxDebit.Id, CancellationToken);
+            Assert.Equal(balanceBeforeTaxClearEvent, await sdc.GetPostedBalanceAsync(CancellationToken));
+
+            var settledDeposit = await depositService.GetAsync(deposit.Id, CancellationToken);
+            Assert.NotNull(settledDeposit);
+            Assert.Equal(OfficeDepositStatus.Settled, settledDeposit.Status);
+
+            var finalSettlement = Assert.Single(await settlementService.ListAsync(CancellationToken));
+            Assert.Equal(
+                DepositSettlementChequeStatus.PaidThroughPromoterBatch,
+                finalSettlement.Cheques.Single(item => item.Cheque.Id == netCheque.Id).Status);
+            Assert.Equal(
+                DepositSettlementChequeStatus.Cleared,
+                finalSettlement.Cheques.Single(item => item.Cheque.Id == taxCheque.Id).Status);
+
+            using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT COUNT(*)
+                    FROM ledger_entries
+                    WHERE direction = 'Disbursement'
+                        AND status = 'Posted';
+                    """;
+                Assert.Equal(2L, Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
     public async Task ChequeNumberCannotBeReusedWithinSdcAccount()
     {
         var path = NewDatabasePath();

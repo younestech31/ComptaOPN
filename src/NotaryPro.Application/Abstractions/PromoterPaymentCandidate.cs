@@ -18,7 +18,7 @@ public sealed record PromoterPaymentCandidate(
     string? ProjectReference,
     string? PropertyUnitReference,
     DateOnly SourceDate,
-    DateOnly AllocationDate,
+    DateOnly? AllocationDate,
     string SourceReference,
     string? FundingReference,
     string? FundingPartyName,

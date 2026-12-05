@@ -8,5 +8,7 @@ public enum DepositSettlementChequeStatus
     Cleared,
     Returned,
     Rejected,
-    Cancelled
+    Cancelled,
+    ConsolidatedIntoPromoterBatch,
+    PaidThroughPromoterBatch
 }

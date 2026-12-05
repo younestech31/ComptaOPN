@@ -37,20 +37,28 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 throw new InvalidOperationException("The SDC treasury account is missing or inactive.");
 
             var allocationIds = eligibility.EligibleCandidates
+                .Where(item => item.SourceType is PromoterPaymentCandidateSourceType.BankLoanAllocation
+                    or PromoterPaymentCandidateSourceType.ClientReceiptAllocation)
                 .Select(item => item.Id).Distinct().ToArray();
-            if (allocationIds.Length == 0)
-                throw new InvalidOperationException("There are no eligible allocations to place in a draft.");
+            if (eligibility.EligibleCandidates.Count == 0)
+                throw new InvalidOperationException("There are no eligible items to place in a draft.");
 
-            var reservations = await (
-                from line in context.PromoterPaymentBatchLines.AsNoTracking()
-                join approvedBatch in context.PromoterPaymentBatches.AsNoTracking()
-                    on line.BatchId equals approvedBatch.Id
-                where allocationIds.Contains(line.AllocationEntryId)
-                    && approvedBatch.Status == PromoterPaymentBatchStatus.Approved
-                    && line.Decision == PromoterPaymentBatchLineDecision.Included
-                group line by line.AllocationEntryId into grouped
-                select new { AllocationEntryId = grouped.Key, Amount = grouped.Sum(item => item.ProposedAmountCentimes) })
-                .ToDictionaryAsync(item => item.AllocationEntryId, item => item.Amount, token);
+            var reservations = new Dictionary<Guid, long>();
+            if (allocationIds.Length > 0)
+            {
+                var reservationRows = await (
+                    from line in context.PromoterPaymentBatchLines.AsNoTracking()
+                    join approvedBatch in context.PromoterPaymentBatches.AsNoTracking()
+                        on line.BatchId equals approvedBatch.Id
+                    where allocationIds.Contains(line.AllocationEntryId)
+                        && approvedBatch.Status == PromoterPaymentBatchStatus.Approved
+                        && line.Decision == PromoterPaymentBatchLineDecision.Included
+                    group line by line.AllocationEntryId into grouped
+                    select new { AllocationEntryId = grouped.Key, Amount = grouped.Sum(item => item.ProposedAmountCentimes) })
+                    .ToListAsync(token);
+                reservations = reservationRows.ToDictionary(
+                    item => item.AllocationEntryId, item => item.Amount);
+            }
 
             var batch = new PromoterPaymentBatchRecord
             {
@@ -87,6 +95,9 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 if (available == 0)
                     continue;
 
+                var allocationDate = candidate.AllocationDate
+                    ?? throw new InvalidDataException("An eligible allocation is missing its allocation date.");
+
                 batch.Lines.Add(new PromoterPaymentBatchLineRecord
                 {
                     Id = Guid.NewGuid(),
@@ -104,7 +115,7 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                     ProjectReference = candidate.ProjectReference,
                     PropertyUnitReference = candidate.PropertyUnitReference,
                     SourceDate = candidate.SourceDate,
-                    AllocationDate = candidate.AllocationDate,
+                    AllocationDate = allocationDate,
                     SourceReference = candidate.SourceReference,
                     FundingReference = candidate.FundingReference,
                     FundingPartyName = candidate.FundingPartyName,
@@ -118,8 +129,117 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 });
             }
 
-            if (batch.Lines.Count == 0)
-                throw new InvalidOperationException("All previously eligible allocations have already been reserved by approved batches.");
+            var depositNetCandidates = eligibility.EligibleCandidates
+                .Where(item => item.SourceType == PromoterPaymentCandidateSourceType.DepositNet)
+                .ToArray();
+
+            if (depositNetCandidates.Length > 0)
+            {
+                var chequeIds = depositNetCandidates
+                    .Select(item => item.SettlementChequeId
+                        ?? throw new InvalidDataException("A deposit-net candidate is missing its settlement cheque."))
+                    .ToArray();
+                if (chequeIds.Distinct().Count() != chequeIds.Length
+                    || depositNetCandidates.Any(item => item.Id == Guid.Empty
+                        || item.Id != item.SettlementChequeId))
+                    throw new InvalidDataException("The deposit-net candidate list contains duplicate or inconsistent cheque identifiers.");
+
+                var cheques = await context.DepositSettlementCheques.AsNoTracking()
+                    .Include(item => item.Events)
+                    .Include(item => item.BatchEvents)
+                    .Where(item => chequeIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var settlementIds = cheques.Values.Select(item => item.SettlementId).Distinct().ToArray();
+                var settlements = await context.DepositSettlements.AsNoTracking()
+                    .Where(item => settlementIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var depositIds = depositNetCandidates
+                    .Select(item => item.DepositId
+                        ?? throw new InvalidDataException("A deposit-net candidate is missing its deposit."))
+                    .Distinct()
+                    .ToArray();
+                var deposits = await context.OfficeDeposits.AsNoTracking()
+                    .Include(item => item.OfficeFile)
+                    .Where(item => depositIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var sourceIds = depositNetCandidates
+                    .Select(item => item.SourceLedgerEntryId
+                        ?? throw new InvalidDataException("A deposit-net candidate is missing its source SDC receipt."))
+                    .Distinct()
+                    .ToArray();
+                var sources = await context.LedgerEntries.AsNoTracking()
+                    .Where(item => sourceIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+
+                foreach (var candidate in depositNetCandidates)
+                {
+                    var chequeId = candidate.SettlementChequeId!.Value;
+                    var depositId = candidate.DepositId!.Value;
+                    var sourceId = candidate.SourceLedgerEntryId!.Value;
+
+                    if (!cheques.TryGetValue(chequeId, out var cheque)
+                        || !settlements.TryGetValue(cheque.SettlementId, out var settlement)
+                        || !deposits.TryGetValue(depositId, out var deposit)
+                        || !sources.TryGetValue(sourceId, out var source))
+                        throw new InvalidOperationException("A deposit-net candidate changed or disappeared; refresh eligibility and create the draft again.");
+
+                    if (cheque.SettlementId != settlement.Id
+                        || settlement.DepositId != deposit.Id
+                        || deposit.TreasuryAccountId != sdcAccountId
+                        || deposit.Status != OfficeDepositStatus.SettlementPrepared
+                        || deposit.RightsHolderPartyId != promoter.Id
+                        || (deposit.BeneficiaryPartyId.HasValue && deposit.BeneficiaryPartyId.Value != promoter.Id)
+                        || deposit.OfficeFileId != candidate.OfficeFileId
+                        || deposit.OccurredOn != candidate.SourceDate
+                        || !string.Equals(deposit.Reference, candidate.SourceReference, StringComparison.Ordinal)
+                        || deposit.SourceLedgerEntryId != source.Id
+                        || deposit.OriginalAmountCentimes != settlement.OriginalAmountCentimes
+                        || settlement.TaxAmountCentimes != candidate.CorrectedAmount.Centimes
+                        || settlement.NetAmountCentimes != candidate.EligibleAmount.Centimes
+                        || cheque.ChequeType != DepositSettlementChequeType.Net
+                        || cheque.TreasuryAccountId != sdcAccountId
+                        || cheque.PayeePartyId != promoter.Id
+                        || cheque.AmountCentimes != settlement.NetAmountCentimes
+                        || source.TreasuryAccountId != sdcAccountId
+                        || source.Status != LedgerEntryStatus.Posted
+                        || source.Direction != LedgerDirection.Receipt
+                        || source.AmountCentimes != deposit.OriginalAmountCentimes
+                        || deposit.OfficeFile is null
+                        || !string.Equals(deposit.OfficeFile.Reference, candidate.OfficeFileReference, StringComparison.Ordinal)
+                        || candidate.OriginalAllocatedAmount.Centimes != deposit.OriginalAmountCentimes
+                        || candidate.SourceAmount.Centimes != deposit.OriginalAmountCentimes
+                        || candidate.EligibleAmount.Centimes != settlement.NetAmountCentimes
+                        || candidate.AllocationDate.HasValue
+                        || candidate.ClientPartyId.HasValue
+                        || candidate.ClientName is not null)
+                        throw new InvalidOperationException("The deposit-net candidate no longer matches its verified deposit, SDC source receipt, rights-holder or net cheque.");
+
+                    if (cheque.Events.Count > 0 || cheque.BatchEvents.Count > 0)
+                        throw new InvalidOperationException("The net settlement cheque has already started an individual or promoter-batch lifecycle.");
+
+                    batch.DepositNetLines.Add(new PromoterPaymentBatchDepositNetLineRecord
+                    {
+                        Id = Guid.NewGuid(),
+                        BatchId = batch.Id,
+                        DepositId = deposit.Id,
+                        SettlementChequeId = cheque.Id,
+                        SourceLedgerEntryId = source.Id,
+                        TreasuryAccountId = sdcAccountId,
+                        OfficeFileId = deposit.OfficeFileId,
+                        SourceDate = deposit.OccurredOn,
+                        SourceReference = deposit.Reference,
+                        SourceAmountCentimes = deposit.OriginalAmountCentimes,
+                        TaxAmountCentimes = settlement.TaxAmountCentimes,
+                        NetAmountCentimes = settlement.NetAmountCentimes,
+                        AvailableAtDraftCentimes = settlement.NetAmountCentimes,
+                        ProposedAmountCentimes = settlement.NetAmountCentimes,
+                        Decision = PromoterPaymentBatchLineDecision.Included
+                    });
+                }
+            }
+
+            if (batch.Lines.Count + batch.DepositNetLines.Count == 0)
+                throw new InvalidOperationException("All previously eligible allocations and net deposits have already been reserved or are no longer available.");
 
             context.PromoterPaymentBatches.Add(batch);
             await context.SaveChangesAsync(token);
@@ -169,44 +289,85 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 throw new InvalidOperationException("Only a draft batch can be reviewed.");
 
             var line = await context.PromoterPaymentBatchLines
-                .SingleOrDefaultAsync(item => item.Id == lineId && item.BatchId == batchId, token)
-                ?? throw new KeyNotFoundException("The selected item does not belong to this batch.");
-            if (proposedAmountCentimes <= 0 || proposedAmountCentimes > line.AvailableAtDraftCentimes)
-                throw new ArgumentOutOfRangeException(nameof(proposedAmountCentimes),
-                    "The proposed amount must be positive and cannot exceed the amount available when the draft was created.");
+                .SingleOrDefaultAsync(item => item.Id == lineId && item.BatchId == batchId, token);
+            var depositNetLine = line is null
+                ? await context.PromoterPaymentBatchDepositNetLines
+                    .SingleOrDefaultAsync(item => item.Id == lineId && item.BatchId == batchId, token)
+                : null;
+            if (line is null && depositNetLine is null)
+                throw new KeyNotFoundException("The selected item does not belong to this batch.");
 
             var normalizedReason = NormalizeReason(reason);
             if (decision is PromoterPaymentBatchLineDecision.Excluded or PromoterPaymentBatchLineDecision.Deferred
                 && string.IsNullOrWhiteSpace(normalizedReason))
                 throw new InvalidOperationException("A reason is required when an item is excluded or deferred.");
-            if (decision == PromoterPaymentBatchLineDecision.Included
-                && proposedAmountCentimes < line.AvailableAtDraftCentimes
-                && string.IsNullOrWhiteSpace(normalizedReason))
-                throw new InvalidOperationException("A reason is required when only part of an available allocation is included.");
 
-            var lastSequence = await context.PromoterPaymentBatchLineEvents.AsNoTracking()
-                .Where(item => item.LineId == line.Id)
-                .Select(item => (int?)item.Sequence)
-                .MaxAsync(token) ?? 0;
-
-            context.PromoterPaymentBatchLineEvents.Add(new PromoterPaymentBatchLineEventRecord
+            if (line is not null)
             {
-                Id = Guid.NewGuid(),
-                BatchId = batchId,
-                LineId = lineId,
-                Sequence = checked(lastSequence + 1),
-                EventType = PromoterPaymentBatchLineEventType.Reviewed,
-                PreviousDecision = line.Decision,
-                NewDecision = decision,
-                PreviousAmountCentimes = line.ProposedAmountCentimes,
-                NewAmountCentimes = proposedAmountCentimes,
-                Reason = normalizedReason,
-                RecordedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-            });
+                if (proposedAmountCentimes <= 0 || proposedAmountCentimes > line.AvailableAtDraftCentimes)
+                    throw new ArgumentOutOfRangeException(nameof(proposedAmountCentimes),
+                        "The proposed amount must be positive and cannot exceed the amount available when the draft was created.");
+                if (decision == PromoterPaymentBatchLineDecision.Included
+                    && proposedAmountCentimes < line.AvailableAtDraftCentimes
+                    && string.IsNullOrWhiteSpace(normalizedReason))
+                    throw new InvalidOperationException("A reason is required when only part of an available allocation is included.");
 
-            line.Decision = decision;
-            line.ProposedAmountCentimes = proposedAmountCentimes;
-            line.ReviewReason = normalizedReason;
+                var lastSequence = await context.PromoterPaymentBatchLineEvents.AsNoTracking()
+                    .Where(item => item.LineId == line.Id)
+                    .Select(item => (int?)item.Sequence)
+                    .MaxAsync(token) ?? 0;
+
+                context.PromoterPaymentBatchLineEvents.Add(new PromoterPaymentBatchLineEventRecord
+                {
+                    Id = Guid.NewGuid(),
+                    BatchId = batchId,
+                    LineId = lineId,
+                    Sequence = checked(lastSequence + 1),
+                    EventType = PromoterPaymentBatchLineEventType.Reviewed,
+                    PreviousDecision = line.Decision,
+                    NewDecision = decision,
+                    PreviousAmountCentimes = line.ProposedAmountCentimes,
+                    NewAmountCentimes = proposedAmountCentimes,
+                    Reason = normalizedReason,
+                    RecordedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                });
+
+                line.Decision = decision;
+                line.ProposedAmountCentimes = proposedAmountCentimes;
+                line.ReviewReason = normalizedReason;
+            }
+            else
+            {
+                var netLine = depositNetLine!;
+                if (proposedAmountCentimes != netLine.NetAmountCentimes
+                    || proposedAmountCentimes != netLine.AvailableAtDraftCentimes)
+                    throw new ArgumentOutOfRangeException(nameof(proposedAmountCentimes),
+                        "A net settlement cheque is indivisible and must be included for its exact full amount or excluded/deferred.");
+
+                var lastSequence = await context.PromoterPaymentBatchDepositNetLineEvents.AsNoTracking()
+                    .Where(item => item.LineId == netLine.Id)
+                    .Select(item => (int?)item.Sequence)
+                    .MaxAsync(token) ?? 0;
+
+                context.PromoterPaymentBatchDepositNetLineEvents.Add(new PromoterPaymentBatchDepositNetLineEventRecord
+                {
+                    Id = Guid.NewGuid(),
+                    BatchId = batchId,
+                    LineId = lineId,
+                    Sequence = checked(lastSequence + 1),
+                    EventType = PromoterPaymentBatchLineEventType.Reviewed,
+                    PreviousDecision = netLine.Decision,
+                    NewDecision = decision,
+                    PreviousAmountCentimes = netLine.ProposedAmountCentimes,
+                    NewAmountCentimes = proposedAmountCentimes,
+                    Reason = normalizedReason,
+                    RecordedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                });
+
+                netLine.Decision = decision;
+                netLine.ProposedAmountCentimes = proposedAmountCentimes;
+                netLine.ReviewReason = normalizedReason;
+            }
 
             await context.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
@@ -231,8 +392,16 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 .ThenBy(item => item.AllocationDate)
                 .ThenBy(item => item.Id)
                 .ToListAsync(token);
+            var depositNetLines = await context.PromoterPaymentBatchDepositNetLines
+                .Where(item => item.BatchId == batch.Id)
+                .OrderBy(item => item.SourceDate)
+                .ThenBy(item => item.Id)
+                .ToListAsync(token);
             var included = lines.Where(item => item.Decision == PromoterPaymentBatchLineDecision.Included).ToArray();
-            if (included.Length == 0)
+            var includedDepositNetLines = depositNetLines
+                .Where(item => item.Decision == PromoterPaymentBatchLineDecision.Included)
+                .ToArray();
+            if (included.Length + includedDepositNetLines.Length == 0)
                 throw new InvalidOperationException("The batch has no included items to approve.");
 
             var allocationIds = included.Select(item => item.AllocationEntryId).Distinct().ToArray();
@@ -342,6 +511,103 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 total = checked(total + line.ProposedAmountCentimes);
             }
 
+            if (includedDepositNetLines.Length > 0)
+            {
+                var netChequeIds = includedDepositNetLines.Select(item => item.SettlementChequeId).ToArray();
+                if (netChequeIds.Distinct().Count() != netChequeIds.Length)
+                    throw new InvalidDataException("The draft contains a duplicate net settlement cheque.");
+
+                var netDepositIds = includedDepositNetLines.Select(item => item.DepositId).Distinct().ToArray();
+                var netSourceIds = includedDepositNetLines.Select(item => item.SourceLedgerEntryId).Distinct().ToArray();
+
+                var netDeposits = await context.OfficeDeposits.AsNoTracking()
+                    .Where(item => netDepositIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var netSettlements = await context.DepositSettlements.AsNoTracking()
+                    .Where(item => netDepositIds.Contains(item.DepositId))
+                    .ToDictionaryAsync(item => item.DepositId, token);
+                var netCheques = await context.DepositSettlementCheques.AsNoTracking()
+                    .Where(item => netChequeIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var netSources = await context.LedgerEntries.AsNoTracking()
+                    .Where(item => netSourceIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
+                var individuallyTouchedCheques = await context.DepositSettlementChequeEvents.AsNoTracking()
+                    .Where(item => netChequeIds.Contains(item.ChequeId))
+                    .Select(item => item.ChequeId)
+                    .Distinct()
+                    .ToArrayAsync(token);
+                var alreadyBatchedCheques = await context.DepositSettlementChequeBatchEvents.AsNoTracking()
+                    .Where(item => netChequeIds.Contains(item.ChequeId))
+                    .Select(item => item.ChequeId)
+                    .Distinct()
+                    .ToArrayAsync(token);
+
+                var netAccount = await context.TreasuryAccounts.AsNoTracking()
+                    .SingleOrDefaultAsync(item => item.Id == batch.TreasuryAccountId, token);
+                if (netAccount is null || netAccount.Code != TreasuryAccountCode.SDC || !netAccount.IsActive)
+                    throw new InvalidOperationException("Deposit-net amounts can only be approved against the active SDC treasury account.");
+
+                var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                foreach (var line in includedDepositNetLines)
+                {
+                    if (!netDeposits.TryGetValue(line.DepositId, out var deposit)
+                        || !netSettlements.TryGetValue(line.DepositId, out var settlement)
+                        || !netCheques.TryGetValue(line.SettlementChequeId, out var netCheque)
+                        || !netSources.TryGetValue(line.SourceLedgerEntryId, out var source))
+                        throw new InvalidOperationException("A deposit-net batch line references missing financial records; refresh eligibility and create a new draft.");
+
+                    if (deposit.Status != OfficeDepositStatus.SettlementPrepared
+                        || deposit.TreasuryAccountId != batch.TreasuryAccountId
+                        || deposit.RightsHolderPartyId != batch.PromoterPartyId
+                        || (deposit.BeneficiaryPartyId.HasValue && deposit.BeneficiaryPartyId.Value != batch.PromoterPartyId)
+                        || deposit.SourceLedgerEntryId != source.Id
+                        || deposit.OfficeFileId != line.OfficeFileId
+                        || deposit.OccurredOn != line.SourceDate
+                        || !string.Equals(deposit.Reference, line.SourceReference, StringComparison.Ordinal)
+                        || settlement.DepositId != deposit.Id
+                        || settlement.OriginalAmountCentimes != deposit.OriginalAmountCentimes
+                        || settlement.OriginalAmountCentimes != line.SourceAmountCentimes
+                        || settlement.TaxAmountCentimes != line.TaxAmountCentimes
+                        || settlement.NetAmountCentimes != line.NetAmountCentimes
+                        || line.AvailableAtDraftCentimes != line.NetAmountCentimes
+                        || line.ProposedAmountCentimes != line.NetAmountCentimes
+                        || netCheque.SettlementId != settlement.Id
+                        || netCheque.ChequeType != DepositSettlementChequeType.Net
+                        || netCheque.TreasuryAccountId != batch.TreasuryAccountId
+                        || netCheque.PayeePartyId != deposit.RightsHolderPartyId
+                        || netCheque.AmountCentimes != line.NetAmountCentimes
+                        || source.TreasuryAccountId != batch.TreasuryAccountId
+                        || source.Status != LedgerEntryStatus.Posted
+                        || source.Direction != LedgerDirection.Receipt
+                        || source.AmountCentimes != deposit.OriginalAmountCentimes)
+                        throw new InvalidOperationException("A deposit-net batch line no longer matches its verified deposit, posted SDC source receipt or net settlement cheque.");
+
+                    if (individuallyTouchedCheques.Contains(netCheque.Id)
+                        || alreadyBatchedCheques.Contains(netCheque.Id))
+                        throw new InvalidOperationException("A net settlement cheque has already entered an individual or promoter-batch lifecycle and cannot be reserved again.");
+
+                    line.ReservedAtApprovalCentimes = 0;
+                    line.AvailableAtApprovalCentimes = line.NetAmountCentimes;
+                    context.DepositSettlementChequeBatchEvents.Add(new DepositSettlementChequeBatchEventRecord
+                    {
+                        Id = Guid.NewGuid(),
+                        ChequeId = netCheque.Id,
+                        TreasuryAccountId = batch.TreasuryAccountId,
+                        Sequence = 1,
+                        EventType = DepositSettlementChequeBatchEventType.ConsolidatedIntoPromoterBatch,
+                        OccurredAtUtcUnixMs = now,
+                        RecordedAtUtcUnixMs = now,
+                        PromoterPaymentBatchId = batch.Id,
+                        PromoterPaymentBatchLineId = line.Id,
+                        PromoterPaymentChequeId = null,
+                        EvidenceReference = null
+                    });
+
+                    total = checked(total + line.ProposedAmountCentimes);
+                }
+            }
+
             if (total <= 0)
                 throw new InvalidOperationException("An approved batch must have a positive total.");
 
@@ -377,38 +643,31 @@ public sealed class SqlitePromoterPaymentBatchRepository(
         var batch = await context.PromoterPaymentBatches.AsNoTracking()
             .Include(item => item.PromoterParty)
             .Include(item => item.Lines)
+            .Include(item => item.DepositNetLines)
+                .ThenInclude(item => item.OfficeFile)
             .SingleOrDefaultAsync(item => item.Id == batchId, cancellationToken)
             ?? throw new KeyNotFoundException("The promoter batch does not exist.");
 
         var lines = batch.Lines
+            .Select(item => new PromoterPaymentBatchLineSnapshot(
+                item.Id, item.AllocationEntryId, item.SourceLedgerEntryId, item.SourceType,
+                item.ClientName, item.OfficeFileReference, item.ProjectReference, item.PropertyUnitReference,
+                item.SourceDate, item.AllocationDate, item.SourceReference, item.FundingReference, item.FundingPartyName,
+                item.SourceAmountCentimes, item.OriginalAllocatedAmountCentimes, item.CorrectedAmountCentimes,
+                item.ReservedBeforeDraftCentimes, item.AvailableAtDraftCentimes, item.ProposedAmountCentimes,
+                item.Decision, item.ReviewReason, item.CorrectedAtApprovalCentimes,
+                item.ReservedAtApprovalCentimes, item.AvailableAtApprovalCentimes))
+            .Concat(batch.DepositNetLines.Select(item => new PromoterPaymentBatchLineSnapshot(
+                item.Id, null, item.SourceLedgerEntryId, PromoterPaymentCandidateSourceType.DepositNet,
+                null, item.OfficeFile?.Reference ?? string.Empty, null, null,
+                item.SourceDate, null, item.SourceReference, item.FundingReference, item.FundingPartyName,
+                item.SourceAmountCentimes, item.SourceAmountCentimes, item.TaxAmountCentimes,
+                0, item.AvailableAtDraftCentimes, item.ProposedAmountCentimes,
+                item.Decision, item.ReviewReason, null, item.ReservedAtApprovalCentimes,
+                item.AvailableAtApprovalCentimes, item.DepositId, item.SettlementChequeId)))
             .OrderBy(item => item.SourceDate)
             .ThenBy(item => item.AllocationDate)
             .ThenBy(item => item.Id)
-            .Select(item => new PromoterPaymentBatchLineSnapshot(
-                item.Id,
-                item.AllocationEntryId,
-                item.SourceLedgerEntryId,
-                item.SourceType,
-                item.ClientName,
-                item.OfficeFileReference,
-                item.ProjectReference,
-                item.PropertyUnitReference,
-                item.SourceDate,
-                item.AllocationDate,
-                item.SourceReference,
-                item.FundingReference,
-                item.FundingPartyName,
-                item.SourceAmountCentimes,
-                item.OriginalAllocatedAmountCentimes,
-                item.CorrectedAmountCentimes,
-                item.ReservedBeforeDraftCentimes,
-                item.AvailableAtDraftCentimes,
-                item.ProposedAmountCentimes,
-                item.Decision,
-                item.ReviewReason,
-                item.CorrectedAtApprovalCentimes,
-                item.ReservedAtApprovalCentimes,
-                item.AvailableAtApprovalCentimes))
             .ToArray();
 
         return new PromoterPaymentBatchSnapshot(

@@ -97,23 +97,33 @@ public static class PromoterPaymentReportPrinter
         var body = new TableRowGroup();
         foreach (var line in report.Lines)
         {
-            var sourceType = line.SourceType == PromoterPaymentCandidateSourceType.BankLoanAllocation
-                ? "قرض بنكي محصّل"
-                : "مقبوض زبون";
+            var isDepositNet = line.SourceType == PromoterPaymentCandidateSourceType.DepositNet;
+            var sourceType = line.SourceType switch
+            {
+                PromoterPaymentCandidateSourceType.BankLoanAllocation => "قرض بنكي محصّل",
+                PromoterPaymentCandidateSourceType.DepositNet => "صافي وديعة",
+                _ => "مقبوض زبون"
+            };
             var funding = string.Join(" — ", new[]
             {
                 line.FundingPartyName,
                 line.FundingReference
             }.Where(value => !string.IsNullOrWhiteSpace(value)));
-            var dates = $"التحصيل: {FormatDate(line.SourceDate)}\nالتخصيص: {FormatDate(line.AllocationDate)}";
-            var amounts = $"المصدر: {FormatMoney(line.SourceAmountCentimes)}\n"
-                + $"التخصيص: {FormatMoney(line.OriginalAllocatedAmountCentimes)}\n"
-                + $"التصحيح: {FormatMoney(line.CorrectedAtApprovalCentimes ?? line.CorrectedAmountCentimes)}\n"
-                + $"المحجوز سابقاً: {FormatMoney(line.ReservedAtApprovalCentimes ?? line.ReservedBeforeDraftCentimes)}\n"
-                + $"المعتمد: {FormatMoney(line.ProposedAmountCentimes)}";
+            var dates = isDepositNet
+                ? $"تاريخ الوديعة: {FormatDate(line.SourceDate)}\nالتخصيص: غير منطبق"
+                : $"التحصيل: {FormatDate(line.SourceDate)}\nالتخصيص: {FormatDate(line.AllocationDate)}";
+            var amounts = isDepositNet
+                ? $"أصل الوديعة: {FormatMoney(line.SourceAmountCentimes)}\n"
+                    + $"الضريبة: {FormatMoney(line.CorrectedAtApprovalCentimes ?? line.CorrectedAmountCentimes)}\n"
+                    + $"صافي الوديعة المعتمد: {FormatMoney(line.ProposedAmountCentimes)}"
+                : $"المصدر: {FormatMoney(line.SourceAmountCentimes)}\n"
+                    + $"التخصيص: {FormatMoney(line.OriginalAllocatedAmountCentimes)}\n"
+                    + $"التصحيح: {FormatMoney(line.CorrectedAtApprovalCentimes ?? line.CorrectedAmountCentimes)}\n"
+                    + $"المحجوز سابقاً: {FormatMoney(line.ReservedAtApprovalCentimes ?? line.ReservedBeforeDraftCentimes)}\n"
+                    + $"المعتمد: {FormatMoney(line.ProposedAmountCentimes)}";
 
             var row = new TableRow();
-            row.Cells.Add(CreateCell(line.ClientName));
+            row.Cells.Add(CreateCell(line.ClientName ?? "وديعة"));
             row.Cells.Add(CreateCell(line.OfficeFileReference));
             row.Cells.Add(CreateCell($"{line.ProjectReference ?? "—"}\n{line.PropertyUnitReference ?? "—"}"));
             row.Cells.Add(CreateCell(sourceType));
@@ -166,6 +176,6 @@ public static class PromoterPaymentReportPrinter
     private static string FormatMoney(long centimes) =>
         (centimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR"));
 
-    private static string FormatDate(DateOnly date) =>
-        date.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("fr-FR"));
+    private static string FormatDate(DateOnly? date) =>
+        date?.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("fr-FR")) ?? "—";
 }
