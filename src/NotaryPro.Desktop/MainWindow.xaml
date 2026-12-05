@@ -591,6 +591,56 @@
 
                 <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
+                        <TextBlock Text="استخراج المبالغ المرشحة لدفعة المرقي" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="تعرض هذه المرحلة التخصيصات المرتبطة بمقبوضات SDC المرحلة فعلياً فقط. تمويل القرض يحتاج حدث تحصيل مرتبطاً بقيد SDC، والتصحيحات تُخصم من المبلغ، والمبالغ المحجوزة لا تتحول إلى تخصيصات. هذه قائمة مرشحة للمراجعة وليست دفعة معتمدة." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                        <TextBlock Text="{Binding PromoterEligibilitySummaryText}" TextWrapping="Wrap" Background="#F1F5F9" Foreground="{StaticResource TextBrush}" Padding="10" Margin="0,0,0,10" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding PromoterEligibilityOptions}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedEligibilityPromoterId}" ToolTip="اختر المرقي المرتبط بملفات التوثيق" Margin="0,0,4,0" />
+                            <DatePicker Grid.Column="1" SelectedDate="{Binding PromoterEligibilityPeriodStart}" ToolTip="بداية الفترة" Margin="4,0" />
+                            <DatePicker Grid.Column="2" SelectedDate="{Binding PromoterEligibilityPeriodEnd}" ToolTip="نهاية الفترة" Margin="4,0" />
+                            <Button Grid.Column="3" Content="استخراج المبالغ" Command="{Binding ExtractPromoterEligibilityCommand}" Margin="4,0,0,0" />
+                        </Grid>
+                        <TextBlock Text="العناصر المؤهلة قبل المراجعة والاعتماد" FontWeight="SemiBold" />
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding PromoterPaymentCandidateRows}" MinHeight="150" MaxHeight="240" Margin="0,4,0,10">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="المصدر" Binding="{Binding SourceTypeLabel}" Width="135" />
+                                <DataGridTextColumn Header="الزبون" Binding="{Binding ClientName}" Width="150" />
+                                <DataGridTextColumn Header="ملف التوثيق" Binding="{Binding OfficeFileReference}" Width="115" />
+                                <DataGridTextColumn Header="المشروع" Binding="{Binding ProjectReference}" Width="120" />
+                                <DataGridTextColumn Header="الوحدة" Binding="{Binding PropertyUnitReference}" Width="90" />
+                                <DataGridTextColumn Header="تاريخ التحصيل" Binding="{Binding SourceDateText}" Width="100" />
+                                <DataGridTextColumn Header="تاريخ التخصيص" Binding="{Binding AllocationDateText}" Width="100" />
+                                <DataGridTextColumn Header="مرجع المصدر" Binding="{Binding SourceReference}" Width="150" />
+                                <DataGridTextColumn Header="مرجع التمويل" Binding="{Binding FundingReference}" Width="140" />
+                                <DataGridTextColumn Header="البنك" Binding="{Binding FundingPartyName}" Width="150" />
+                                <DataGridTextColumn Header="الأصل (دج)" Binding="{Binding SourceAmountText}" Width="110" />
+                                <DataGridTextColumn Header="التخصيص" Binding="{Binding OriginalAllocatedAmountText}" Width="110" />
+                                <DataGridTextColumn Header="التصحيح" Binding="{Binding CorrectedAmountText}" Width="100" />
+                                <DataGridTextColumn Header="المتبقي المرشح (دج)" Binding="{Binding EligibleAmountText}" Width="130" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="عناصر مستبعدة أو تحتاج إلى استكمال الإثبات — لا تدخل في الإجمالي" FontWeight="SemiBold" />
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding PromoterPaymentBlockedRows}" MinHeight="100" MaxHeight="180" Margin="0,4,0,0">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="المصدر" Binding="{Binding SourceTypeLabel}" Width="130" />
+                                <DataGridTextColumn Header="ملف التوثيق" Binding="{Binding OfficeFileReference}" Width="120" />
+                                <DataGridTextColumn Header="المرجع" Binding="{Binding SourceReference}" Width="150" />
+                                <DataGridTextColumn Header="التاريخ" Binding="{Binding SourceDateText}" Width="95" />
+                                <DataGridTextColumn Header="المبلغ (دج)" Binding="{Binding AmountText}" Width="110" />
+                                <DataGridTextColumn Header="سبب الاستبعاد/النقص" Binding="{Binding Reason}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
                         <TextBlock Text="تسوية الوديعة — شيك الضريبة وشيك الصافي" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
                         <TextBlock Text="يأخذ مبلغ الضريبة من وثيقة التحقق كما ورد دون حساب آلي. يُنشأ شيك الضريبة عند وجود دين موجب فقط، وشيك الصافي لصاحب الحق. ولا تُعد التسوية مكتملة حتى يثبت خصم جميع الشيكات من حساب الخزينة." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
                         <TextBlock Text="{Binding DepositSettlementSummaryText}" TextWrapping="Wrap" Background="#F1F5F9" Foreground="{StaticResource TextBrush}" Padding="10" Margin="0,0,0,8" />

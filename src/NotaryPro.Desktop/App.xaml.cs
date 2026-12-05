@@ -148,9 +148,12 @@ public partial class App : System.Windows.Application
                 new SqliteTaxVerificationRepository(_database!),
                 new SqliteDepositSettlementRepository(_database!),
                 clock);
+            var promoterPaymentEligibility = new PromoterPaymentEligibilityService(
+                new SqlitePromoterPaymentEligibilityRepository(_database!));
             var viewModel = new MainWindowViewModel(
                 workspace, partyService, opnLedger, sdcLedger, reconciliation, clientSubledger,
-                partyFileRoles, incomingLoanCheques, officeDeposits, taxVerifications, depositSettlements);
+                partyFileRoles, incomingLoanCheques, officeDeposits, taxVerifications, depositSettlements,
+                promoterPaymentEligibility);
 
             await viewModel.InitializeAsync();
 
