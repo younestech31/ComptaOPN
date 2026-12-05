@@ -281,44 +281,85 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                 throw new InvalidOperationException("Only a draft batch can be reviewed.");
 
             var line = await context.PromoterPaymentBatchLines
-                .SingleOrDefaultAsync(item => item.Id == lineId && item.BatchId == batchId, token)
-                ?? throw new KeyNotFoundException("The selected item does not belong to this batch.");
-            if (proposedAmountCentimes <= 0 || proposedAmountCentimes > line.AvailableAtDraftCentimes)
-                throw new ArgumentOutOfRangeException(nameof(proposedAmountCentimes),
-                    "The proposed amount must be positive and cannot exceed the amount available when the draft was created.");
+                .SingleOrDefaultAsync(item => item.Id == lineId && item.BatchId == batchId, token);
+            var depositNetLine = line is null
+                ? await context.PromoterPaymentBatchDepositNetLines
+                    .SingleOrDefaultAsync(item => item.Id == lineId && item.BatchId == batchId, token)
+                : null;
+            if (line is null && depositNetLine is null)
+                throw new KeyNotFoundException("The selected item does not belong to this batch.");
 
             var normalizedReason = NormalizeReason(reason);
             if (decision is PromoterPaymentBatchLineDecision.Excluded or PromoterPaymentBatchLineDecision.Deferred
                 && string.IsNullOrWhiteSpace(normalizedReason))
                 throw new InvalidOperationException("A reason is required when an item is excluded or deferred.");
-            if (decision == PromoterPaymentBatchLineDecision.Included
-                && proposedAmountCentimes < line.AvailableAtDraftCentimes
-                && string.IsNullOrWhiteSpace(normalizedReason))
-                throw new InvalidOperationException("A reason is required when only part of an available allocation is included.");
 
-            var lastSequence = await context.PromoterPaymentBatchLineEvents.AsNoTracking()
-                .Where(item => item.LineId == line.Id)
-                .Select(item => (int?)item.Sequence)
-                .MaxAsync(token) ?? 0;
-
-            context.PromoterPaymentBatchLineEvents.Add(new PromoterPaymentBatchLineEventRecord
+            if (line is not null)
             {
-                Id = Guid.NewGuid(),
-                BatchId = batchId,
-                LineId = lineId,
-                Sequence = checked(lastSequence + 1),
-                EventType = PromoterPaymentBatchLineEventType.Reviewed,
-                PreviousDecision = line.Decision,
-                NewDecision = decision,
-                PreviousAmountCentimes = line.ProposedAmountCentimes,
-                NewAmountCentimes = proposedAmountCentimes,
-                Reason = normalizedReason,
-                RecordedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-            });
+                if (proposedAmountCentimes <= 0 || proposedAmountCentimes > line.AvailableAtDraftCentimes)
+                    throw new ArgumentOutOfRangeException(nameof(proposedAmountCentimes),
+                        "The proposed amount must be positive and cannot exceed the amount available when the draft was created.");
+                if (decision == PromoterPaymentBatchLineDecision.Included
+                    && proposedAmountCentimes < line.AvailableAtDraftCentimes
+                    && string.IsNullOrWhiteSpace(normalizedReason))
+                    throw new InvalidOperationException("A reason is required when only part of an available allocation is included.");
 
-            line.Decision = decision;
-            line.ProposedAmountCentimes = proposedAmountCentimes;
-            line.ReviewReason = normalizedReason;
+                var lastSequence = await context.PromoterPaymentBatchLineEvents.AsNoTracking()
+                    .Where(item => item.LineId == line.Id)
+                    .Select(item => (int?)item.Sequence)
+                    .MaxAsync(token) ?? 0;
+
+                context.PromoterPaymentBatchLineEvents.Add(new PromoterPaymentBatchLineEventRecord
+                {
+                    Id = Guid.NewGuid(),
+                    BatchId = batchId,
+                    LineId = lineId,
+                    Sequence = checked(lastSequence + 1),
+                    EventType = PromoterPaymentBatchLineEventType.Reviewed,
+                    PreviousDecision = line.Decision,
+                    NewDecision = decision,
+                    PreviousAmountCentimes = line.ProposedAmountCentimes,
+                    NewAmountCentimes = proposedAmountCentimes,
+                    Reason = normalizedReason,
+                    RecordedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                });
+
+                line.Decision = decision;
+                line.ProposedAmountCentimes = proposedAmountCentimes;
+                line.ReviewReason = normalizedReason;
+            }
+            else
+            {
+                var netLine = depositNetLine!;
+                if (proposedAmountCentimes != netLine.NetAmountCentimes
+                    || proposedAmountCentimes != netLine.AvailableAtDraftCentimes)
+                    throw new ArgumentOutOfRangeException(nameof(proposedAmountCentimes),
+                        "A net settlement cheque is indivisible and must be included for its exact full amount or excluded/deferred.");
+
+                var lastSequence = await context.PromoterPaymentBatchDepositNetLineEvents.AsNoTracking()
+                    .Where(item => item.LineId == netLine.Id)
+                    .Select(item => (int?)item.Sequence)
+                    .MaxAsync(token) ?? 0;
+
+                context.PromoterPaymentBatchDepositNetLineEvents.Add(new PromoterPaymentBatchDepositNetLineEventRecord
+                {
+                    Id = Guid.NewGuid(),
+                    BatchId = batchId,
+                    LineId = lineId,
+                    Sequence = checked(lastSequence + 1),
+                    EventType = PromoterPaymentBatchLineEventType.Reviewed,
+                    PreviousDecision = netLine.Decision,
+                    NewDecision = decision,
+                    PreviousAmountCentimes = netLine.ProposedAmountCentimes,
+                    NewAmountCentimes = proposedAmountCentimes,
+                    Reason = normalizedReason,
+                    RecordedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                });
+
+                netLine.Decision = decision;
+                netLine.ProposedAmountCentimes = proposedAmountCentimes;
+                netLine.ReviewReason = normalizedReason;
+            }
 
             await context.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
