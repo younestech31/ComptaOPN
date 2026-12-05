@@ -944,6 +944,30 @@ internal static class SqliteSchemaMigrator
                 END;
                 """,
                 """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_lines_review_reason_insert
+                BEFORE INSERT ON promoter_payment_batch_lines
+                WHEN (
+                    (NEW.decision IN ('Excluded', 'Deferred')
+                        OR (NEW.decision = 'Included' AND NEW.proposed_amount_centimes < NEW.available_at_draft_centimes))
+                    AND COALESCE(length(trim(NEW.review_reason)), 0) = 0
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A review reason is required for excluded, deferred or partially included items.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_lines_review_reason_update
+                BEFORE UPDATE ON promoter_payment_batch_lines
+                WHEN (
+                    (NEW.decision IN ('Excluded', 'Deferred')
+                        OR (NEW.decision = 'Included' AND NEW.proposed_amount_centimes < NEW.available_at_draft_centimes))
+                    AND COALESCE(length(trim(NEW.review_reason)), 0) = 0
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A review reason is required for excluded, deferred or partially included items.');
+                END;
+                """,
+                """
                 CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_batch_line_events_insert_draft_only
                 BEFORE INSERT ON promoter_payment_batch_line_events
                 WHEN COALESCE((SELECT status FROM promoter_payment_batches WHERE id = NEW.batch_id), '') <> 'Draft'
