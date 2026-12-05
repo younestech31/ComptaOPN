@@ -23,7 +23,8 @@ public sealed class OfficeDepositService(
         DateOnly occurredOn,
         string reference,
         string? notes,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? sourceLedgerEntryId = null)
     {
         if (accountCode is not (TreasuryAccountCode.OPN or TreasuryAccountCode.SDC))
             throw new InvalidOperationException("A deposit must belong to the OPN or SDC treasury account.");
@@ -31,7 +32,7 @@ public sealed class OfficeDepositService(
         var accountId = await _repository.GetAccountIdAsync(accountCode, cancellationToken);
         var deposit = OfficeDeposit.Create(
             accountId, accountCode, officeFileId, depositorPartyId, rightsHolderPartyId,
-            beneficiaryPartyId, originalAmount, occurredOn, reference, notes, _clock.UtcNow);
+            beneficiaryPartyId, originalAmount, occurredOn, reference, notes, _clock.UtcNow, sourceLedgerEntryId);
         await _repository.AddAsync(deposit, cancellationToken);
         return deposit;
     }
