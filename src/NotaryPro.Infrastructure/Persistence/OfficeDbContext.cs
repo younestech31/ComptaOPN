@@ -728,10 +728,6 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.HasOne(deposit => deposit.TreasuryAccount).WithMany()
                 .HasForeignKey(deposit => deposit.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
-            entity.HasOne(deposit => deposit.SourceLedgerEntry).WithMany()
-                .HasForeignKey(deposit => new { deposit.SourceLedgerEntryId, deposit.TreasuryAccountId })
-                .HasPrincipalKey(entry => new { entry.Id, entry.TreasuryAccountId })
-                .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(deposit => deposit.SourceLedgerEntryId)
                 .IsUnique().HasFilter("source_ledger_entry_id IS NOT NULL")
                 .HasDatabaseName("UX_office_deposits_source_ledger_entry");
@@ -1004,7 +1000,6 @@ public sealed class SdcClientLedgerEntryRecord
     public Guid TreasuryAccountId { get; set; }
     public TreasuryAccountRecord? TreasuryAccount { get; set; }
     public Guid SourceLedgerEntryId { get; set; }
-    public LedgerEntryRecord? SourceLedgerEntry { get; set; }
     public SdcClientLedgerEntryType EntryType { get; set; }
     public LedgerDirection Direction { get; set; }
     public long AmountCentimes { get; set; }
