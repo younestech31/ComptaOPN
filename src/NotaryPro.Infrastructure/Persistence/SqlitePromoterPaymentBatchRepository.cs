@@ -74,13 +74,17 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                     or PromoterPaymentCandidateSourceType.ClientReceiptAllocation))
                     continue;
 
-                var grossAvailable = candidate.EligibleAmount.Centimes;
-                var reserved = reservations.TryGetValue(candidate.Id, out var amount) ? amount : 0L;
-                if (reserved < 0 || reserved > grossAvailable)
-                    throw new InvalidDataException("Existing approved batch reservations exceed the allocation's corrected amount.");
+                var availableAfterEligibilityRead = candidate.EligibleAmount.Centimes;
+                var reservedAtEligibilityRead = candidate.ReservedAmount.Centimes;
+                var currentReserved = reservations.TryGetValue(candidate.Id, out var amount) ? amount : 0L;
+                if (reservedAtEligibilityRead < 0 || currentReserved < reservedAtEligibilityRead)
+                    throw new InvalidOperationException("Approved reservations changed while eligibility was being read; refresh and create the draft again.");
 
-                var available = checked(grossAvailable - reserved);
-                if (available <= 0)
+                var newlyReserved = checked(currentReserved - reservedAtEligibilityRead);
+                var available = checked(availableAfterEligibilityRead - newlyReserved);
+                if (available < 0)
+                    throw new InvalidOperationException("The amount available changed while creating the draft; refresh eligibility and try again.");
+                if (available == 0)
                     continue;
 
                 batch.Lines.Add(new PromoterPaymentBatchLineRecord
@@ -107,7 +111,7 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                     SourceAmountCentimes = candidate.SourceAmount.Centimes,
                     OriginalAllocatedAmountCentimes = candidate.OriginalAllocatedAmount.Centimes,
                     CorrectedAmountCentimes = candidate.CorrectedAmount.Centimes,
-                    ReservedBeforeDraftCentimes = reserved,
+                    ReservedBeforeDraftCentimes = currentReserved,
                     AvailableAtDraftCentimes = available,
                     ProposedAmountCentimes = available,
                     Decision = PromoterPaymentBatchLineDecision.Included
