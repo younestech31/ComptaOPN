@@ -1,0 +1,24 @@
+namespace NotaryPro.Application.Abstractions;
+
+public sealed record PromoterPaymentBatchLineSnapshot(
+    Guid Id,
+    Guid AllocationEntryId,
+    Guid SourceLedgerEntryId,
+    PromoterPaymentCandidateSourceType SourceType,
+    string ClientName,
+    string OfficeFileReference,
+    string? ProjectReference,
+    string? PropertyUnitReference,
+    DateOnly SourceDate,
+    DateOnly AllocationDate,
+    string SourceReference,
+    string? FundingReference,
+    string? FundingPartyName,
+    long SourceAmountCentimes,
+    long OriginalAllocatedAmountCentimes,
+    long CorrectedAmountCentimes,
+    long ReservedBeforeDraftCentimes,
+    long AvailableAtDraftCentimes,
+    long ProposedAmountCentimes,
+    PromoterPaymentBatchLineDecision Decision,
+    string? ReviewReason);
