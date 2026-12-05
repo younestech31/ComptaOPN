@@ -2153,9 +2153,7 @@ public sealed class MainWindowViewModel : ObservableObject
                     batch.Id,
                     batch.PromoterName,
                     $"{batch.PeriodStart:dd/MM/yyyy} – {batch.PeriodEnd:dd/MM/yyyy}",
-                    batch.TotalAmountCentimes / 100m is var amount
-                        ? amount.ToString("N2", CultureInfo.GetCultureInfo("fr-FR"))
-                        : "0,00",
+                    (batch.TotalAmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
                     status,
                     batch.Lines.Count,
                     batch.Lines.Count(item => item.Decision == PromoterPaymentBatchLineDecision.Included)));
@@ -2230,14 +2228,14 @@ public sealed class MainWindowViewModel : ObservableObject
                 StatusMessage = "اختر دفعة ومسألة مراجعة أولاً.";
                 return;
             }
-            if (!TryParseDinarAmount(BatchLineAmountText, out var amount) || amount <= 0)
+            if (!MoneyInputParser.TryParsePositiveDinars(BatchLineAmountText, out var amount))
             {
-                StatusMessage = "أدخل مبلغاً موجباً وصحيحاً للمراجعة.";
+                StatusMessage = "أدخل مبلغاً موجباً وصحيحاً بمنزلتين عشريتين كحد أقصى.";
                 return;
             }
 
             var updated = await _promoterPaymentBatchService.ReviewLineAsync(
-                batchId, lineId, SelectedBatchLineDecision, amount, BatchLineReviewReason);
+                batchId, lineId, SelectedBatchLineDecision, Money.FromDinars(amount).Centimes, BatchLineReviewReason);
             _loadedPromoterBatches = _loadedPromoterBatches
                 .Select(item => item.Id == updated.Id ? updated : item).ToArray();
             RefreshPromoterPaymentBatchRowsOnly();
