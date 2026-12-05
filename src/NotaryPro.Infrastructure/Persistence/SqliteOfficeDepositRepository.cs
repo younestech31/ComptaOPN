@@ -53,6 +53,26 @@ public sealed class SqliteOfficeDepositRepository(
                 && !await context.Parties.AsNoTracking().AnyAsync(item => item.Id == beneficiaryId, token))
                 throw new KeyNotFoundException($"Beneficiary party '{beneficiaryId}' does not exist.");
 
+            if (deposit.SourceLedgerEntryId is Guid sourceLedgerEntryId)
+            {
+                if (accountCode != TreasuryAccountCode.SDC)
+                    throw new InvalidOperationException("Only SDC deposits can be linked to an SDC source receipt.");
+
+                var sourceEntry = await context.LedgerEntries.AsNoTracking()
+                    .SingleOrDefaultAsync(item => item.Id == sourceLedgerEntryId
+                        && item.TreasuryAccountId == deposit.TreasuryAccountId, token);
+                if (sourceEntry is null
+                    || sourceEntry.Status != LedgerEntryStatus.Posted
+                    || sourceEntry.Direction != LedgerDirection.Receipt
+                    || sourceEntry.AmountCentimes != deposit.OriginalAmount.Centimes)
+                    throw new InvalidOperationException("The deposit source must be a posted SDC receipt for the exact original deposit amount.");
+
+                var alreadyLinked = await context.OfficeDeposits.AsNoTracking()
+                    .AnyAsync(item => item.SourceLedgerEntryId == sourceLedgerEntryId, token);
+                if (alreadyLinked)
+                    throw new InvalidOperationException("This SDC receipt is already linked to another deposit.");
+            }
+
             var duplicate = await context.OfficeDeposits.AsNoTracking()
                 .AnyAsync(item => item.TreasuryAccountId == deposit.TreasuryAccountId
                     && item.Reference == deposit.Reference, token);
@@ -129,6 +149,7 @@ public sealed class SqliteOfficeDepositRepository(
         DepositorPartyId = deposit.DepositorPartyId,
         RightsHolderPartyId = deposit.RightsHolderPartyId,
         BeneficiaryPartyId = deposit.BeneficiaryPartyId,
+        SourceLedgerEntryId = deposit.SourceLedgerEntryId,
         OriginalAmountCentimes = deposit.OriginalAmount.Centimes,
         OccurredOn = deposit.OccurredOn,
         Reference = deposit.Reference,
@@ -151,5 +172,6 @@ public sealed class SqliteOfficeDepositRepository(
             record.Reference,
             record.Notes,
             DateTimeOffset.FromUnixTimeMilliseconds(record.CreatedAtUtcUnixMs),
-            record.Status);
+            record.Status,
+            record.SourceLedgerEntryId);
 }
