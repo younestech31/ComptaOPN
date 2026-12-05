@@ -249,21 +249,16 @@ public sealed class PromoterPaymentEligibilityTests
             await sdcLedger.PostAsync(
                 sourceReceipt.Id, "SYN-ELIGIBILITY-NET-DEPOSIT-SOURCE-EVIDENCE", CancellationToken);
 
-            // Deliberately add an ordinary client allocation against this same
-            // receipt before associating it with a deposit. Eligibility must
-            // exclude the source receipt from the allocation path once it is
-            // recorded as the deposit source, so the funds cannot be counted twice.
             var subledger = new SdcClientSubledgerService(parties, clock);
-            await subledger.AllocateReceiptAsync(
-                depositor.Id, sourceReceipt.Id, Money.FromDinars(10000m),
-                new DateOnly(2026, 12, 2), "SYN-ELIGIBILITY-NET-DEPOSIT-ALLOCATION",
-                null, CancellationToken, file.Id, promoter.Id, null, null, null);
-
             var deposit = await depositService.RegisterDepositAsync(
                 TreasuryAccountCode.SDC, file.Id, depositor.Id, promoter.Id, promoter.Id,
                 Money.FromDinars(80000m), new DateOnly(2026, 12, 2),
                 "SYN-ELIGIBILITY-NET-DEPOSIT-001", "Synthetic deposit with net balance",
                 CancellationToken, sourceReceipt.Id);
+            await Assert.ThrowsAsync<SqliteException>(() => subledger.AllocateReceiptAsync(
+                depositor.Id, sourceReceipt.Id, Money.FromDinars(10000m),
+                new DateOnly(2026, 12, 2), "SYN-ELIGIBILITY-NET-DEPOSIT-ALLOCATION-AFTER-LINK",
+                null, CancellationToken, file.Id, promoter.Id, null, null, null));
             await taxService.RegisterAsync(
                 deposit.Id, "SYN-ELIGIBILITY-TAX-DOC-001", new DateOnly(2026, 12, 2),
                 taxOffice.Id, Money.FromDinars(5000m), null, CancellationToken);
@@ -357,6 +352,50 @@ public sealed class PromoterPaymentEligibilityTests
                 deleteBatchEvent.CommandText = "DELETE FROM deposit_settlement_cheque_batch_events;";
                 Assert.Throws<SqliteException>(() => deleteBatchEvent.ExecuteNonQuery());
             }
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
+    [Fact]
+    public async Task NetDepositCannotLinkAReceiptAlreadyAllocatedToAClient()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+            var clock = new FixedClock(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
+            var parties = new SqliteSdcClientSubledgerRepository(database);
+            var depositor = await AddPartyAsync(parties, "Synthetic Preallocated Deposit Payer", PartyType.Individual, clock);
+            var promoter = await AddPartyAsync(parties, "Synthetic Preallocated Deposit Promoter", PartyType.Organization, clock);
+            var file = await AddFileAsync(database, "SYN-PREALLOCATED-DEPOSIT-FILE", clock);
+
+            var sdcLedger = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
+            var sourceReceipt = await sdcLedger.RegisterPendingAsync(
+                LedgerDirection.Receipt, Money.FromDinars(80000m),
+                new DateOnly(2026, 12, 2), "SYN-PREALLOCATED-DEPOSIT-SOURCE", null, CancellationToken);
+            await sdcLedger.PostAsync(
+                sourceReceipt.Id, "SYN-PREALLOCATED-DEPOSIT-SOURCE-EVIDENCE", CancellationToken);
+
+            var subledger = new SdcClientSubledgerService(parties, clock);
+            await subledger.AllocateReceiptAsync(
+                depositor.Id, sourceReceipt.Id, Money.FromDinars(10000m),
+                new DateOnly(2026, 12, 2), "SYN-PREALLOCATED-DEPOSIT-ALLOCATION",
+                null, CancellationToken, file.Id, promoter.Id, null, null, null);
+
+            var depositService = new OfficeDepositService(
+                new SqliteOfficeDepositRepository(database), clock);
+            await Assert.ThrowsAsync<SqliteException>(() => depositService.RegisterDepositAsync(
+                TreasuryAccountCode.SDC, file.Id, depositor.Id, promoter.Id, promoter.Id,
+                Money.FromDinars(80000m), new DateOnly(2026, 12, 2),
+                "SYN-PREALLOCATED-DEPOSIT-001", "A receipt already allocated to a client",
+                CancellationToken, sourceReceipt.Id));
+
+            Assert.Empty(await new SqliteOfficeDepositRepository(database)
+                .ListAsync(CancellationToken));
         }
         finally
         {
