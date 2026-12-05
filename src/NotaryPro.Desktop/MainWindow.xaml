@@ -706,6 +706,41 @@
 
                 <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
+                        <TextBlock Text="شيك المرقي والتقرير المرافق" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="لا يُسجل شيك إلا لدفعة معتمدة. يُحدد المستفيد تلقائياً باسم المرقي، والحساب هو SDC، والمبلغ يطابق مجموع العناصر المدرجة. التقرير مبني على تفاصيل الاعتماد الثابتة ويمكن إعادة طباعته." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                        <TextBlock Text="{Binding PromoterChequeSummaryText}" TextWrapping="Wrap" Background="#F1F5F9" Foreground="{StaticResource TextBrush}" Padding="10" Margin="0,0,0,8" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding PromoterOutgoingChequeNumber, UpdateSourceTrigger=PropertyChanged}" ToolTip="رقم شيك المرقي" Margin="0,0,4,0" />
+                            <DatePicker Grid.Column="1" SelectedDate="{Binding PromoterOutgoingChequeDate}" ToolTip="تاريخ الشيك" Margin="4,0" />
+                            <Button Grid.Column="2" Content="تسجيل الشيك" Command="{Binding IssuePromoterPaymentChequeCommand}" Margin="4,0" />
+                            <Button Grid.Column="3" Content="تحديث التقرير" Command="{Binding RefreshPromoterPaymentReportCommand}" Margin="4,0" />
+                            <Button Grid.Column="4" Content="إعادة طباعة التقرير" Command="{Binding PrintPromoterPaymentReportCommand}" Margin="4,0,0,0" />
+                        </Grid>
+                        <TextBlock Text="التقرير التفصيلي — العناصر المعتمدة فقط" FontWeight="SemiBold" />
+                        <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding PromoterPaymentReportLineRows}" MinHeight="100" MaxHeight="230" Margin="0,4,0,0">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="الزبون" Binding="{Binding ClientName}" Width="150" />
+                                <DataGridTextColumn Header="ملف التوثيق" Binding="{Binding OfficeFileReference}" Width="120" />
+                                <DataGridTextColumn Header="المشروع" Binding="{Binding ProjectReference}" Width="130" />
+                                <DataGridTextColumn Header="الوحدة" Binding="{Binding PropertyUnitReference}" Width="100" />
+                                <DataGridTextColumn Header="مصدر المبلغ" Binding="{Binding SourceTypeLabel}" Width="130" />
+                                <DataGridTextColumn Header="مصدر التمويل / مرجعه" Binding="{Binding FundingReference}" Width="180" />
+                                <DataGridTextColumn Header="مرجع المقبوض" Binding="{Binding SourceReference}" Width="160" />
+                                <DataGridTextColumn Header="المبلغ المعتمد (دج)" Binding="{Binding ProposedAmountText}" Width="130" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="White" CornerRadius="10" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
                         <TextBlock Text="تسوية الوديعة — شيك الضريبة وشيك الصافي" FontSize="18" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
                         <TextBlock Text="يأخذ مبلغ الضريبة من وثيقة التحقق كما ورد دون حساب آلي. يُنشأ شيك الضريبة عند وجود دين موجب فقط، وشيك الصافي لصاحب الحق. ولا تُعد التسوية مكتملة حتى يثبت خصم جميع الشيكات من حساب الخزينة." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,10" />
                         <TextBlock Text="{Binding DepositSettlementSummaryText}" TextWrapping="Wrap" Background="#F1F5F9" Foreground="{StaticResource TextBrush}" Padding="10" Margin="0,0,0,8" />
