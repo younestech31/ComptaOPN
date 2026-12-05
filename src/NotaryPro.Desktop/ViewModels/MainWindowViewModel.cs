@@ -758,7 +758,16 @@ public sealed class MainWindowViewModel : ObservableObject
     public string ReleaseAmountText { get => _releaseAmountText; set => SetProperty(ref _releaseAmountText, value); }
     public string ReleaseReason { get => _releaseReason; set => SetProperty(ref _releaseReason, value); }
 
-    public TreasuryAccountCode? SelectedDepositAccountCode { get => _selectedDepositAccountCode; set => SetProperty(ref _selectedDepositAccountCode, value); }
+    public TreasuryAccountCode? SelectedDepositAccountCode
+    {
+        get => _selectedDepositAccountCode;
+        set
+        {
+            if (SetProperty(ref _selectedDepositAccountCode, value)
+                && value != TreasuryAccountCode.SDC)
+                SelectedDepositSourceLedgerEntryId = null;
+        }
+    }
     public Guid? SelectedDepositOfficeFileId { get => _selectedDepositOfficeFileId; set => SetProperty(ref _selectedDepositOfficeFileId, value); }
     public Guid? SelectedDepositorPartyId { get => _selectedDepositorPartyId; set => SetProperty(ref _selectedDepositorPartyId, value); }
     public Guid? SelectedBeneficiaryPartyId { get => _selectedBeneficiaryPartyId; set => SetProperty(ref _selectedBeneficiaryPartyId, value); }
@@ -1645,6 +1654,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 : clientParties.FirstOrDefault(party => party.Id == taxVerification.TaxOfficePartyId)?.DisplayName ?? "قباضة غير موجودة";
             var sourceReceiptReference = deposit.SourceLedgerEntryId is Guid sourceReceiptId
                 ? settlementSdcEntries.FirstOrDefault(item => item.Id == sourceReceiptId)?.Reference
+                    ?? settlementSdcEntries.FirstOrDefault(item => item.Id == sourceReceiptId)?.EvidenceReference
                     ?? sourceReceiptId.ToString("D")
                 : "غير مربوط";
             OfficeDepositRows.Add(new OfficeDepositRow(
