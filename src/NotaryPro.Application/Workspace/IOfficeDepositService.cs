@@ -15,7 +15,8 @@ public interface IOfficeDepositService
         DateOnly occurredOn,
         string reference,
         string? notes,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid? sourceLedgerEntryId = null);
 
     Task<OfficeDeposit?> GetAsync(Guid depositId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<OfficeDeposit>> ListAsync(CancellationToken cancellationToken = default);

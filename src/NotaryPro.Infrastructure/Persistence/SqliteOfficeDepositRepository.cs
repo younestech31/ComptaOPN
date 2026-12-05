@@ -42,6 +42,8 @@ public sealed class SqliteOfficeDepositRepository(
                 .SingleOrDefaultAsync(token);
             if (accountCode is not (TreasuryAccountCode.OPN or TreasuryAccountCode.SDC))
                 throw new InvalidOperationException("The deposit must belong to an active OPN or SDC account.");
+            if (accountCode == TreasuryAccountCode.SDC && deposit.SourceLedgerEntryId is null)
+                throw new InvalidOperationException("A new SDC deposit must be linked to an exact posted SDC receipt before registration.");
 
             if (!await context.OfficeFiles.AsNoTracking().AnyAsync(item => item.Id == deposit.OfficeFileId, token))
                 throw new KeyNotFoundException($"Office file '{deposit.OfficeFileId}' does not exist.");
@@ -52,6 +54,26 @@ public sealed class SqliteOfficeDepositRepository(
             if (deposit.BeneficiaryPartyId is Guid beneficiaryId
                 && !await context.Parties.AsNoTracking().AnyAsync(item => item.Id == beneficiaryId, token))
                 throw new KeyNotFoundException($"Beneficiary party '{beneficiaryId}' does not exist.");
+
+            if (deposit.SourceLedgerEntryId is Guid sourceLedgerEntryId)
+            {
+                if (accountCode != TreasuryAccountCode.SDC)
+                    throw new InvalidOperationException("Only SDC deposits can be linked to an SDC source receipt.");
+
+                var sourceEntry = await context.LedgerEntries.AsNoTracking()
+                    .SingleOrDefaultAsync(item => item.Id == sourceLedgerEntryId
+                        && item.TreasuryAccountId == deposit.TreasuryAccountId, token);
+                if (sourceEntry is null
+                    || sourceEntry.Status != LedgerEntryStatus.Posted
+                    || sourceEntry.Direction != LedgerDirection.Receipt
+                    || sourceEntry.AmountCentimes != deposit.OriginalAmount.Centimes)
+                    throw new InvalidOperationException("The deposit source must be a posted SDC receipt for the exact original deposit amount.");
+
+                var alreadyLinked = await context.OfficeDeposits.AsNoTracking()
+                    .AnyAsync(item => item.SourceLedgerEntryId == sourceLedgerEntryId, token);
+                if (alreadyLinked)
+                    throw new InvalidOperationException("This SDC receipt is already linked to another deposit.");
+            }
 
             var duplicate = await context.OfficeDeposits.AsNoTracking()
                 .AnyAsync(item => item.TreasuryAccountId == deposit.TreasuryAccountId
@@ -129,6 +151,7 @@ public sealed class SqliteOfficeDepositRepository(
         DepositorPartyId = deposit.DepositorPartyId,
         RightsHolderPartyId = deposit.RightsHolderPartyId,
         BeneficiaryPartyId = deposit.BeneficiaryPartyId,
+        SourceLedgerEntryId = deposit.SourceLedgerEntryId,
         OriginalAmountCentimes = deposit.OriginalAmount.Centimes,
         OccurredOn = deposit.OccurredOn,
         Reference = deposit.Reference,
@@ -151,5 +174,6 @@ public sealed class SqliteOfficeDepositRepository(
             record.Reference,
             record.Notes,
             DateTimeOffset.FromUnixTimeMilliseconds(record.CreatedAtUtcUnixMs),
-            record.Status);
+            record.Status,
+            record.SourceLedgerEntryId);
 }

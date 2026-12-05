@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 14;
+    internal const int CurrentSchemaVersion = 15;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -1189,6 +1189,94 @@ internal static class SqliteSchemaMigrator
                     SELECT RAISE(ABORT, 'Promoter cheque lifecycle events are append-only.');
                 END;
                 """
+            ]),
+        new(
+            15,
+            "20261205_0014_office_deposit_sdc_source_receipt",
+            [
+                """
+                ALTER TABLE office_deposits
+                    ADD COLUMN source_ledger_entry_id TEXT NULL;
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_office_deposits_source_ledger_entry
+                    ON office_deposits(source_ledger_entry_id)
+                    WHERE source_ledger_entry_id IS NOT NULL;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_validate_insert
+                BEFORE INSERT ON office_deposits
+                WHEN
+                    (COALESCE((
+                        SELECT code FROM treasury_accounts WHERE id = NEW.treasury_account_id
+                    ), '') = 'SDC' AND NEW.source_ledger_entry_id IS NULL)
+                    OR (NEW.source_ledger_entry_id IS NOT NULL AND NOT EXISTS (
+                        SELECT 1
+                        FROM ledger_entries AS entry
+                        INNER JOIN treasury_accounts AS account
+                            ON account.id = entry.treasury_account_id
+                        WHERE entry.id = NEW.source_ledger_entry_id
+                            AND entry.treasury_account_id = NEW.treasury_account_id
+                            AND entry.status = 'Posted'
+                            AND entry.direction = 'Receipt'
+                            AND entry.amount_centimes = NEW.original_amount_centimes
+                            AND account.code = 'SDC'
+                    ))
+                BEGIN
+                    SELECT RAISE(ABORT, 'A new SDC deposit requires an exact posted SDC receipt as its source.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_validate_update
+                BEFORE UPDATE OF source_ledger_entry_id, treasury_account_id, original_amount_centimes ON office_deposits
+                WHEN
+                    (OLD.source_ledger_entry_id IS NOT NULL
+                        AND NEW.source_ledger_entry_id IS NOT OLD.source_ledger_entry_id)
+                    OR (COALESCE((
+                        SELECT code FROM treasury_accounts WHERE id = NEW.treasury_account_id
+                    ), '') = 'SDC' AND NEW.source_ledger_entry_id IS NULL)
+                    OR (NEW.source_ledger_entry_id IS NOT NULL AND NOT EXISTS (
+                        SELECT 1
+                        FROM ledger_entries AS entry
+                        INNER JOIN treasury_accounts AS account
+                            ON account.id = entry.treasury_account_id
+                        WHERE entry.id = NEW.source_ledger_entry_id
+                            AND entry.treasury_account_id = NEW.treasury_account_id
+                            AND entry.status = 'Posted'
+                            AND entry.direction = 'Receipt'
+                            AND entry.amount_centimes = NEW.original_amount_centimes
+                            AND account.code = 'SDC'
+                    ))
+                BEGIN
+                    SELECT RAISE(ABORT, 'A deposit source receipt is immutable and every new SDC deposit must have an exact source.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_no_update
+                BEFORE UPDATE OF treasury_account_id, direction, amount_centimes, status ON ledger_entries
+                WHEN EXISTS (
+                    SELECT 1 FROM office_deposits
+                    WHERE source_ledger_entry_id = OLD.id
+                )
+                AND (
+                    NEW.treasury_account_id <> OLD.treasury_account_id
+                    OR NEW.direction <> OLD.direction
+                    OR NEW.amount_centimes <> OLD.amount_centimes
+                    OR NEW.status <> OLD.status
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A ledger entry linked as a deposit source cannot change its account, direction, amount or status.');
+                END;
+                CREATE TRIGGER IF NOT EXISTS TR_office_deposits_source_receipt_no_delete
+                BEFORE DELETE ON ledger_entries
+                WHEN EXISTS (
+                    SELECT 1 FROM office_deposits
+                    WHERE source_ledger_entry_id = OLD.id
+                )
+                BEGIN
+                    SELECT RAISE(ABORT, 'A ledger entry linked as a deposit source cannot be deleted.');
+                END;
+                """
             ])
     ];
 
@@ -1204,9 +1292,16 @@ internal static class SqliteSchemaMigrator
             cancellationToken.ThrowIfCancellationRequested();
 
             using var transaction = connection.BeginTransaction();
+            var depositSourceColumnAlreadyExists = migration.Version == 15
+                && ColumnExists(connection, transaction, "office_deposits", "source_ledger_entry_id");
             foreach (var sql in migration.Commands)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (migration.Version == 15
+                    && depositSourceColumnAlreadyExists
+                    && sql.StartsWith("ALTER TABLE office_deposits", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = sql;
@@ -1238,6 +1333,25 @@ internal static class SqliteSchemaMigrator
             transaction.Commit();
             currentVersion = migration.Version;
         }
+    }
+
+    private static bool ColumnExists(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string tableName,
+        string columnName)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"PRAGMA table_info({tableName});";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), columnName, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 }
 

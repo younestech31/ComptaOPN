@@ -42,10 +42,12 @@ public sealed class DepositSettlementTests
             var settlementService = new DepositSettlementService(
                 deposits, verificationRepository, settlementRepository, clock);
 
+            var sourceReceiptId = await AddPostedSdcReceiptAsync(
+                database, clock, Money.FromDinars(250000m), "SYN-SETTLEMENT-SOURCE-001");
             var deposit = await depositService.RegisterDepositAsync(
                 TreasuryAccountCode.SDC, file.Id, depositor.Id, rightsHolder.Id, null,
                 Money.FromDinars(250000m), new DateOnly(2026, 11, 28),
-                "SYN-SETTLEMENT-DEPOSIT-001", "Synthetic deposit", CancellationToken);
+                "SYN-SETTLEMENT-DEPOSIT-001", "Synthetic deposit", CancellationToken, sourceReceiptId);
             await taxService.RegisterAsync(
                 deposit.Id, "SYN-SETTLEMENT-TAX-DOC-001", new DateOnly(2026, 12, 1),
                 taxOffice.Id, Money.FromDinars(12500m), null, CancellationToken);
@@ -160,10 +162,12 @@ public sealed class DepositSettlementTests
             var settlementService = new DepositSettlementService(
                 deposits, verificationRepository, settlementRepository, clock);
 
+            var sourceReceiptId = await AddPostedSdcReceiptAsync(
+                database, clock, Money.FromDinars(40000m), "SYN-SETTLEMENT-SOURCE-002");
             var deposit = await depositService.RegisterDepositAsync(
                 TreasuryAccountCode.SDC, file.Id, depositor.Id, rightsHolder.Id, null,
                 Money.FromDinars(40000m), new DateOnly(2026, 11, 29),
-                "SYN-SETTLEMENT-ZERO-TAX-001", null, CancellationToken);
+                "SYN-SETTLEMENT-ZERO-TAX-001", null, CancellationToken, sourceReceiptId);
             await taxService.RegisterAsync(
                 deposit.Id, "SYN-SETTLEMENT-ZERO-DOC-001", new DateOnly(2026, 12, 1),
                 taxOffice.Id, Money.Zero, null, CancellationToken);
@@ -213,10 +217,12 @@ public sealed class DepositSettlementTests
             var settlementService = new DepositSettlementService(
                 deposits, verificationRepository, settlementRepository, clock);
 
+            var sourceReceiptId = await AddPostedSdcReceiptAsync(
+                database, clock, Money.FromDinars(1000m), "SYN-SETTLEMENT-SOURCE-003");
             var deposit = await depositService.RegisterDepositAsync(
                 TreasuryAccountCode.SDC, file.Id, depositor.Id, rightsHolder.Id, null,
                 Money.FromDinars(1000m), new DateOnly(2026, 11, 29),
-                "SYN-SETTLEMENT-EXCESS-001", null, CancellationToken);
+                "SYN-SETTLEMENT-EXCESS-001", null, CancellationToken, sourceReceiptId);
             await taxService.RegisterAsync(
                 deposit.Id, "SYN-SETTLEMENT-EXCESS-DOC-001", new DateOnly(2026, 12, 1),
                 taxOffice.Id, Money.FromDinars(1000.01m), null, CancellationToken);
@@ -232,6 +238,20 @@ public sealed class DepositSettlementTests
         {
             DeleteDatabaseFiles(path);
         }
+    }
+
+    private static async Task<Guid> AddPostedSdcReceiptAsync(
+        SqliteOfficeDatabase database,
+        FixedClock clock,
+        Money amount,
+        string reference)
+    {
+        var ledger = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
+        var entry = await ledger.RegisterPendingAsync(
+            LedgerDirection.Receipt, amount, new DateOnly(2026, 12, 2),
+            reference, null, CancellationToken);
+        await ledger.PostAsync(entry.Id, reference + "-EVIDENCE", CancellationToken);
+        return entry.Id;
     }
 
     private static async Task IssueAndDeliverAsync(
