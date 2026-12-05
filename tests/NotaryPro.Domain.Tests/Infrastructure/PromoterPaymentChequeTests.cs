@@ -98,6 +98,28 @@ public sealed class PromoterPaymentChequeTests
             Assert.Equal(3, clearedLifecycle.Events.Count);
             Assert.Equal(balanceBeforeLifecycleClear, await sdc.GetPostedBalanceAsync(CancellationToken));
 
+            var secondReceipt = await RegisterAndPostAsync(sdc, 100000m, "SYN-CHEQUE-RECEIPT-002");
+            await subledger.AllocateReceiptAsync(
+                borrower.Id, secondReceipt.Id, Money.FromDinars(75000m),
+                new DateOnly(2026, 12, 5), "SYN-CHEQUE-ALLOC-002", null,
+                CancellationToken, file.Id, promoter.Id, null,
+                "SYN-CHEQUE-PROJECT-001", "SYN-CHEQUE-UNIT-001");
+            var secondDraft = await batchService.CreateDraftAsync(
+                promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+            var secondApproved = await batchService.ApproveAsync(secondDraft.Id, CancellationToken);
+            await chequeService.IssueAsync(
+                secondApproved.Id, "SYN-PROMOTER-CHEQUE-002", new DateOnly(2026, 12, 5), CancellationToken);
+            await chequeService.RecordLifecycleEventAsync(
+                secondApproved.Id, PromoterPaymentChequeEventType.Delivered,
+                "SYN-PROMOTER-DELIVERY-002", null, null, CancellationToken);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => chequeService.RecordLifecycleEventAsync(
+                secondApproved.Id, PromoterPaymentChequeEventType.Cleared,
+                "SYN-PROMOTER-CLEARING-002", null, pendingDisbursement.Id, CancellationToken));
+            var secondLifecycle = await chequeService.GetLifecycleAsync(secondApproved.Id, CancellationToken);
+            Assert.NotNull(secondLifecycle);
+            Assert.Equal(PromoterPaymentChequeStatus.Delivered, secondLifecycle.Status);
+            Assert.Equal(2, secondLifecycle.Events.Count);
+
             var report = await chequeService.GetReportAsync(approved.Id, CancellationToken);
             Assert.Equal(approved.Id, report.BatchId);
             Assert.Equal(approved.PromoterName, report.PromoterName);
