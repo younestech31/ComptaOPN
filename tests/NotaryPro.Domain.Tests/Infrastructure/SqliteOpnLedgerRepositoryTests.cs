@@ -225,7 +225,10 @@ public sealed class SqliteOpnLedgerRepositoryTests
             using var verification = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key);
             using var version = verification.CreateCommand();
             version.CommandText = "PRAGMA user_version;";
-            Assert.Equal(15, Convert.ToInt32(version.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(16, Convert.ToInt32(version.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+            using var netLines = verification.CreateCommand();
+            netLines.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'promoter_payment_batch_deposit_net_lines';";
+            Assert.Equal(1L, Convert.ToInt64(netLines.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
             using var accounts = verification.CreateCommand();
             accounts.CommandText = "SELECT COUNT(*) FROM treasury_accounts;";
             Assert.Equal(2L, Convert.ToInt64(accounts.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
