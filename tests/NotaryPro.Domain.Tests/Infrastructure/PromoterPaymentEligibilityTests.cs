@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using NotaryPro.Application.Abstractions;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Domain.Files;
@@ -348,6 +349,41 @@ public sealed class PromoterPaymentEligibilityTests
             Assert.Equal(Money.FromDinars(60000m).Centimes,
                 allBatches.Where(item => item.Status == PromoterPaymentBatchStatus.Approved)
                     .Sum(item => item.TotalAmountCentimes));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => batchService.ReviewLineAsync(
+                firstDraft.Id, firstLine.Id, PromoterPaymentBatchLineDecision.Excluded,
+                partialAmount, "محاولة تعديل بعد الاعتماد", CancellationToken));
+
+            using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Key))
+            {
+                using var updateLine = connection.CreateCommand();
+                updateLine.CommandText = """
+                    UPDATE promoter_payment_batch_lines
+                    SET proposed_amount_centimes = proposed_amount_centimes + 1
+                    WHERE id = $lineId;
+                    """;
+                updateLine.Parameters.AddWithValue("$lineId", firstLine.Id.ToString("D"));
+                Assert.Throws<SqliteException>(() => updateLine.ExecuteNonQuery());
+
+                using var findEvent = connection.CreateCommand();
+                findEvent.CommandText = """
+                    SELECT id FROM promoter_payment_batch_line_events
+                    WHERE batch_id = $batchId
+                    ORDER BY sequence LIMIT 1;
+                    """;
+                findEvent.Parameters.AddWithValue("$batchId", firstDraft.Id.ToString("D"));
+                var eventId = Convert.ToString(findEvent.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+                Assert.False(string.IsNullOrWhiteSpace(eventId));
+
+                using var updateEvent = connection.CreateCommand();
+                updateEvent.CommandText = """
+                    UPDATE promoter_payment_batch_line_events
+                    SET reason = 'tamper'
+                    WHERE id = $eventId;
+                    """;
+                updateEvent.Parameters.AddWithValue("$eventId", eventId);
+                Assert.Throws<SqliteException>(() => updateEvent.ExecuteNonQuery());
+            }
         }
         finally
         {
