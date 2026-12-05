@@ -10,13 +10,17 @@
     "restoreEquivalentVerified": false,
     "printingEquivalentVerified": false
   },
-  "note": "Partial CI evidence: Windows build/startup smoke, backend builds, 3 encrypted-SQLite HTTP tests on Windows/Linux, and 1 Chromium workflow passed. HTTP restart evidence recreates the host, not a separate OS process. Full Windows/web behavioral and visual acceptance remains false.",
+  "note": "Partial CI evidence: Windows startup smoke, backend builds, 7 real encrypted-SQLite HTTP tests on Windows/Linux, 9 Node tests and 1 Chromium file/SDC/backup workflow passed. Host recreation is not a separate OS process restart. Full Windows/web behavioral and visual acceptance remains false; browser backup save/overwrite behavior is not approved as equivalent.",
   "evidence": {
-    "run": "https://github.com/younestech31/ComptaOPN/actions/runs/47527362913",
-    "commit": "146b07c",
+    "run": "https://github.com/younestech31/ComptaOPN/actions/runs/47541902457",
+    "commit": "d823bd5",
     "windowsBuildAndStartupVerified": "Release WPF build and CI-only STA smoke ran the real App, submitted the actual password dialog, initialized SQLCipher, opened MainWindow with the real ViewModel, and closed normally.",
     "webBackendBuildVerified": "Release Web builds passed on ubuntu-24.04 and windows-latest.",
-    "encryptedStorageAndRestartVerified": "All 3 WebWorkflowTests passed on both systems, including OPN/SDC balances after host disposal/recreation, wrong-password rejection and non-plaintext database header.",
-    "browserWorkflow": "Chromium passed file creation, pending SDC registration, evidence/posting and balance, page reload persistence, logout, and explicit disabled native parity gaps. Not a Windows differential test."
+    "encryptedStorageAndRestartVerified": "All 7 WebWorkflowTests passed on both systems. Includes the original host-recreation/OPN/SDC/auth/bridge coverage and 4 real backup tests; not a separate OS process restart.",
+    "browserWorkflow": "Chromium passed file creation, pending SDC/evidence/posting/balance, reload, cancel/Escape without backup requests, a real backup Blob download and SHA-256 of the saved test file, then logout. Printing/restore remain disabled. Not a Windows differential test.",
+    "backupDownloadIntegration": {
+      "verified": "Encrypted HTTP backup restored through the native restore service into a separate test database with record/balance checks; wrong key rejected and source hash unchanged. Concurrent backup rejected; cancellation/I/O failure cleanup and gate recovery verified. Actual >64 MiB encrypted snapshot rejected with JSON, not an attachment. Pre-first-byte write failure returns JSON without attachment/hash headers.",
+      "parityLimitation": "Browser download cannot establish durable local/external-media saving or prohibit browser-chosen overwrites. 64 MiB limit and platform differences remain explicit; backupEquivalentVerified is intentionally false."
+    }
   }
 }
