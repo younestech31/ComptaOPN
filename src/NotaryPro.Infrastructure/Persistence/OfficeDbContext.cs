@@ -143,7 +143,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 table.HasCheckConstraint("CK_ledger_entries_status", "status IN ('PendingEvidence', 'Posted')");
                 table.HasCheckConstraint(
                     "CK_ledger_entries_evidence",
-                    "(status = 'PendingEvidence' AND evidence_reference IS NULL AND posted_at_utc_unix_ms IS NULL) OR (status = 'Posted' AND length(trim(evidence_reference)) > 0 AND posted_at_utc_unix_ms IS NOT NULL)");
+                    "(status = 'PendingEvidence' AND evidence_reference IS NULL AND posted_at_utc_unix_ms IS NULL) OR (status = 'Posted' AND COALESCE(length(trim(evidence_reference)), 0) > 0 AND posted_at_utc_unix_ms IS NOT NULL)");
             });
             entity.HasKey(entry => entry.Id);
             entity.HasAlternateKey(entry => new { entry.Id, entry.TreasuryAccountId })
@@ -543,7 +543,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 table.HasCheckConstraint("CK_promoter_payment_cheque_events_sequence", "sequence > 0");
                 table.HasCheckConstraint("CK_promoter_payment_cheque_events_type", "event_type IN ('Issued', 'Delivered', 'Cleared', 'Returned', 'Rejected', 'Cancelled')");
                 table.HasCheckConstraint("CK_promoter_payment_cheque_events_payload",
-                    "(event_type = 'Issued' AND evidence_reference IS NULL AND notes IS NULL AND treasury_ledger_entry_id IS NULL) OR (event_type = 'Delivered' AND length(trim(evidence_reference)) > 0 AND treasury_ledger_entry_id IS NULL) OR (event_type = 'Cleared' AND length(trim(evidence_reference)) > 0 AND treasury_ledger_entry_id IS NOT NULL) OR (event_type IN ('Returned', 'Rejected', 'Cancelled') AND length(trim(notes)) > 0 AND treasury_ledger_entry_id IS NULL)");
+                    "(event_type = 'Issued' AND evidence_reference IS NULL AND notes IS NULL AND treasury_ledger_entry_id IS NULL) OR (event_type = 'Delivered' AND COALESCE(length(trim(evidence_reference)), 0) > 0 AND treasury_ledger_entry_id IS NULL) OR (event_type = 'Cleared' AND COALESCE(length(trim(evidence_reference)), 0) > 0 AND treasury_ledger_entry_id IS NOT NULL) OR (event_type IN ('Returned', 'Rejected', 'Cancelled') AND COALESCE(length(trim(notes)), 0) > 0 AND treasury_ledger_entry_id IS NULL)");
             });
             entity.HasKey(item => item.Id);
             entity.Property(item => item.Id).HasColumnName("id");
@@ -633,7 +633,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 table.HasCheckConstraint("CK_deposit_settlement_cheque_events_sequence", "sequence > 0");
                 table.HasCheckConstraint(
                     "CK_deposit_settlement_cheque_events_clear_shape",
-                    "(event_type = 'Cleared' AND treasury_ledger_entry_id IS NOT NULL AND length(trim(evidence_reference)) > 0) OR " +
+                    "(event_type = 'Cleared' AND treasury_ledger_entry_id IS NOT NULL AND COALESCE(length(trim(evidence_reference)), 0) > 0) OR " +
                     "(event_type <> 'Cleared' AND treasury_ledger_entry_id IS NULL)");
             });
             entity.HasKey(chequeEvent => chequeEvent.Id);
