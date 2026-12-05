@@ -670,9 +670,18 @@
                         <DataGrid AutoGenerateColumns="False" ItemsSource="{Binding PromoterPaymentBatchLineRows}" SelectedValuePath="Id" SelectedValue="{Binding SelectedPromoterPaymentBatchLineId, Mode=TwoWay}" MinHeight="120" MaxHeight="220" Margin="0,4,0,8">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="الزبون" Binding="{Binding ClientName}" Width="150" />
-                                <DataGridTextColumn Header="الملف" Binding="{Binding OfficeFileReference}" Width="110" />
-                                <DataGridTextColumn Header="المصدر" Binding="{Binding SourceTypeLabel}" Width="130" />
-                                <DataGridTextColumn Header="مرجع المصدر" Binding="{Binding SourceReference}" Width="160" />
+                                <DataGridTextColumn Header="ملف التوثيق" Binding="{Binding OfficeFileReference}" Width="120" />
+                                <DataGridTextColumn Header="المشروع" Binding="{Binding ProjectReference}" Width="130" />
+                                <DataGridTextColumn Header="الوحدة" Binding="{Binding PropertyUnitReference}" Width="100" />
+                                <DataGridTextColumn Header="نوع المصدر" Binding="{Binding SourceTypeLabel}" Width="130" />
+                                <DataGridTextColumn Header="البنك / مصدر التمويل" Binding="{Binding FundingPartyName}" Width="160" />
+                                <DataGridTextColumn Header="مرجع التمويل" Binding="{Binding FundingReference}" Width="180" />
+                                <DataGridTextColumn Header="تاريخ المصدر" Binding="{Binding SourceDateText}" Width="105" />
+                                <DataGridTextColumn Header="تاريخ التخصيص" Binding="{Binding AllocationDateText}" Width="105" />
+                                <DataGridTextColumn Header="مرجع المقبوض" Binding="{Binding SourceReference}" Width="160" />
+                                <DataGridTextColumn Header="أصل التخصيص" Binding="{Binding OriginalAllocatedAmountText}" Width="115" />
+                                <DataGridTextColumn Header="التصحيحات" Binding="{Binding CorrectedAmountText}" Width="105" />
+                                <DataGridTextColumn Header="محجوز سابقاً" Binding="{Binding ReservedBeforeDraftAmountText}" Width="115" />
                                 <DataGridTextColumn Header="المتاح عند المسودة" Binding="{Binding AvailableAmountText}" Width="130" />
                                 <DataGridTextColumn Header="المبلغ المقترح" Binding="{Binding ProposedAmountText}" Width="120" />
                                 <DataGridTextColumn Header="قرار المراجعة" Binding="{Binding DecisionLabel}" Width="110" />
