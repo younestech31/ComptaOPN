@@ -37,9 +37,24 @@ public sealed class PromoterPaymentChequeService(
         var included = batch.Lines
             .Where(item => item.Decision == PromoterPaymentBatchLineDecision.Included)
             .ToArray();
-        var total = included.Aggregate(0L, (sum, item) => checked(sum + item.ProposedAmountCentimes));
-        if (included.Length == 0 || total <= 0 || total != batch.TotalAmountCentimes)
-            throw new InvalidDataException("The approved batch line total does not match its stored total.");
+        var allocationTotal = included
+            .Where(item => item.SourceType != PromoterPaymentCandidateSourceType.DepositNet)
+            .Aggregate(0L, (sum, item) => checked(sum + item.ProposedAmountCentimes));
+        var netDepositTotal = included
+            .Where(item => item.SourceType == PromoterPaymentCandidateSourceType.DepositNet)
+            .Aggregate(0L, (sum, item) => checked(sum + item.ProposedAmountCentimes));
+        var total = checked(allocationTotal + netDepositTotal);
+        if (included.Length == 0 && batch.Lines.Count > 0)
+            throw new InvalidDataException("The approved batch contains no included allocation lines.");
+        if (batch.Lines.Count == 0 && batch.TotalAmountCentimes <= 0)
+            throw new InvalidDataException("The approved batch contains no payable items.");
+        if (total > batch.TotalAmountCentimes || batch.TotalAmountCentimes <= 0)
+            throw new InvalidDataException("The approved batch line total exceeds or does not match its stored total.");
+        // The repository snapshot combines allocation and net-deposit lines.
+        // For net deposits AllocationEntryId is null, which distinguishes the
+        // immutable cheque line from an ordinary client allocation.
+        if (total != batch.TotalAmountCentimes)
+            throw new InvalidDataException("The approved batch total does not match its included allocation and net-deposit lines.");
 
         return await _cheques.IssueAsync(
             batchId, normalizedNumber, chequeDate, cancellationToken);
