@@ -110,6 +110,8 @@ public sealed class MainWindowViewModel : ObservableObject
     private DateTime? _depositDate = DateTime.Today;
     private string _depositReference = string.Empty;
     private string _depositNotes = string.Empty;
+    private Guid? _selectedDepositSourceLedgerEntryId;
+    private IReadOnlyList<ChoiceItem<Guid>> _depositSourceReceiptOptions = [];
     private Guid? _selectedTaxVerificationDepositId;
     private Guid? _selectedTaxOfficePartyId;
     private string _taxDocumentReference = string.Empty;
@@ -764,6 +766,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public DateTime? DepositDate { get => _depositDate; set => SetProperty(ref _depositDate, value); }
     public string DepositReference { get => _depositReference; set => SetProperty(ref _depositReference, value); }
     public string DepositNotes { get => _depositNotes; set => SetProperty(ref _depositNotes, value); }
+    public Guid? SelectedDepositSourceLedgerEntryId { get => _selectedDepositSourceLedgerEntryId; set => SetProperty(ref _selectedDepositSourceLedgerEntryId, value); }
+    public IReadOnlyList<ChoiceItem<Guid>> DepositSourceReceiptOptions { get => _depositSourceReceiptOptions; private set => SetProperty(ref _depositSourceReceiptOptions, value); }
     public Guid? SelectedTaxVerificationDepositId { get => _selectedTaxVerificationDepositId; set => SetProperty(ref _selectedTaxVerificationDepositId, value); }
     public Guid? SelectedTaxOfficePartyId { get => _selectedTaxOfficePartyId; set => SetProperty(ref _selectedTaxOfficePartyId, value); }
     public string TaxDocumentReference { get => _taxDocumentReference; set => SetProperty(ref _taxDocumentReference, value); }
@@ -1645,6 +1649,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 deposit.Reference,
                 accountLabel,
                 deposit.OriginalAmount.ToDinars().ToString("N2", CultureInfo.GetCultureInfo("fr-FR")),
+                deposit.SourceLedgerEntryId?.ToString("D") ?? "غير مربوط",
                 fileReference,
                 depositorName,
                 rightsHolderName,
@@ -1675,6 +1680,19 @@ public sealed class MainWindowViewModel : ObservableObject
         if (SelectedSettlementDepositId is null
             || SettlementDepositOptions.All(item => item.Id != SelectedSettlementDepositId))
             SelectedSettlementDepositId = SettlementDepositOptions.FirstOrDefault()?.Id;
+
+        DepositSourceReceiptOptions = settlementSdcEntries
+            .Where(item => item.Status == LedgerEntryStatus.Posted
+                && item.Direction == LedgerDirection.Receipt)
+            .OrderByDescending(item => item.OccurredOn)
+            .ThenByDescending(item => item.RecordedAtUtc)
+            .Select(item => new ChoiceItem<Guid>(
+                item.Id,
+                $"{item.OccurredOn:dd/MM/yyyy} | {item.Amount.ToDinars():N2} دج | {item.Reference ?? item.EvidenceReference ?? item.Id.ToString("D")}"))
+            .ToArray();
+        if (SelectedDepositSourceLedgerEntryId is Guid selectedSourceId
+            && DepositSourceReceiptOptions.All(item => item.Value != selectedSourceId))
+            SelectedDepositSourceLedgerEntryId = null;
 
         _availableSettlementClearingEntries = settlementOpnEntries.Concat(settlementSdcEntries)
             .Where(item => item.Status == LedgerEntryStatus.Posted
@@ -2841,16 +2859,47 @@ public sealed class MainWindowViewModel : ObservableObject
                 return;
             }
 
+            Guid? sourceLedgerEntryId = null;
+            if (accountCode == TreasuryAccountCode.SDC)
+            {
+                if (SelectedDepositSourceLedgerEntryId is not Guid selectedSourceId)
+                {
+                    StatusMessage = "اختر قيد قبض SDC مرحّلاً يطابق المبلغ الأصلي للوديعة.";
+                    return;
+                }
+
+                var sourceEntry = (await _sdcLedger.ListRecentAsync(500))
+                    .SingleOrDefault(item => item.Id == selectedSourceId);
+                if (sourceEntry is null
+                    || sourceEntry.Status != LedgerEntryStatus.Posted
+                    || sourceEntry.Direction != LedgerDirection.Receipt
+                    || sourceEntry.Amount.Centimes != Money.FromDinars(amount).Centimes)
+                {
+                    StatusMessage = "قيد مصدر الوديعة يجب أن يكون قبض SDC مرحّلاً وبالمبلغ الأصلي نفسه تماماً.";
+                    return;
+                }
+
+                sourceLedgerEntryId = selectedSourceId;
+            }
+            else if (SelectedDepositSourceLedgerEntryId is not null)
+            {
+                StatusMessage = "لا يمكن ربط قيد SDC بوديعة مسجلة على حساب OPN.";
+                return;
+            }
+
             await _officeDepositService.RegisterDepositAsync(
                 accountCode, officeFileId, depositorId, rightsHolderId,
                 SelectedBeneficiaryPartyId, Money.FromDinars(amount),
                 DateOnly.FromDateTime(DepositDate.Value),
-                DepositReference, DepositNotes);
+                DepositReference, DepositNotes, CancellationToken.None, sourceLedgerEntryId);
             DepositAmountText = string.Empty;
             DepositReference = string.Empty;
             DepositNotes = string.Empty;
+            SelectedDepositSourceLedgerEntryId = null;
             await RefreshAsync();
-            StatusMessage = "تم تسجيل الوديعة بانتظار التحقق الجبائي. لم يُنشأ قيد قبض ولم يتغير رصيد الحساب.";
+            StatusMessage = sourceLedgerEntryId is null
+                ? "تم تسجيل الوديعة بانتظار التحقق الجبائي. لم يُنشأ قيد قبض ولم يتغير رصيد الحساب."
+                : "تم تسجيل الوديعة وربطها بقيد قبض SDC مرحّل مطابق؛ لم تُنشأ حركة مالية جديدة.";
         }
         catch (Exception exception)
         {
@@ -3049,7 +3098,7 @@ public sealed record SdcClientSourceRow(Guid Id, string OccurredOnText, string D
 public sealed record SdcAllocationHoldRow(Guid Id, string SourceReference, string AmountText, string ReleasedAmountText, string RemainingAmountText, string Reason, string CreatedOnText, string StatusLabel);
 public sealed record IncomingLoanChequeRow(Guid Id, string ChequeNumber, string BankName, string ChequeDateText, string ApprovedAmountText, string ReleasedAmountText, string ChequeAmountText, string BorrowerName, string OfficeFileReference, string PromoterName, string LoanReference, string ProjectReference, string PropertyUnitReference, string StatusLabel);
 public sealed record IncomingLoanChequeEventRow(int Sequence, string EventTypeLabel, string OccurredAtText, string Reference, string Notes, string SdcLedgerEntryIdText);
-public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Reference, string AccountLabel, string AmountText, string OfficeFileReference, string DepositorName, string RightsHolderName, string BeneficiaryName, string TaxDocumentReference, string DocumentedDebtAmountText, string TaxOfficeName, string StatusLabel)
+public sealed record OfficeDepositRow(Guid Id, string OccurredOnText, string Reference, string AccountLabel, string AmountText, string SourceReceiptReference, string OfficeFileReference, string DepositorName, string RightsHolderName, string BeneficiaryName, string TaxDocumentReference, string DocumentedDebtAmountText, string TaxOfficeName, string StatusLabel)
 {
     public string DisplayText => $"{Reference} | {AmountText} | {StatusLabel}";
 }
