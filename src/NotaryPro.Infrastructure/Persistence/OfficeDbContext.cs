@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using NotaryPro.Application.Abstractions;
 using NotaryPro.Domain.Files;
 using NotaryPro.Domain.Parties;
 using NotaryPro.Domain.Treasury;
@@ -31,6 +32,9 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<DepositSettlementRecord> DepositSettlements => Set<DepositSettlementRecord>();
     public DbSet<DepositSettlementChequeRecord> DepositSettlementCheques => Set<DepositSettlementChequeRecord>();
     public DbSet<DepositSettlementChequeEventRecord> DepositSettlementChequeEvents => Set<DepositSettlementChequeEventRecord>();
+    public DbSet<PromoterPaymentBatchRecord> PromoterPaymentBatches => Set<PromoterPaymentBatchRecord>();
+    public DbSet<PromoterPaymentBatchLineRecord> PromoterPaymentBatchLines => Set<PromoterPaymentBatchLineRecord>();
+    public DbSet<PromoterPaymentBatchLineEventRecord> PromoterPaymentBatchLineEvents => Set<PromoterPaymentBatchLineEventRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -346,6 +350,146 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasForeignKey(context => context.PromoterPartyId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(context => context.RightsHolderParty).WithMany()
                 .HasForeignKey(context => context.RightsHolderPartyId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PromoterPaymentBatchRecord>(entity =>
+        {
+            entity.ToTable("promoter_payment_batches", table =>
+            {
+                table.HasCheckConstraint("CK_promoter_payment_batches_period", "period_end >= period_start");
+                table.HasCheckConstraint(
+                    "CK_promoter_payment_batches_approval",
+                    "(status = 'Approved' AND total_amount_centimes > 0 AND approved_at_utc_unix_ms IS NOT NULL) OR " +
+                    "(status <> 'Approved' AND approved_at_utc_unix_ms IS NULL)");
+            });
+            entity.HasKey(batch => batch.Id);
+            entity.Property(batch => batch.Id).HasColumnName("id");
+            entity.Property(batch => batch.PromoterPartyId).HasColumnName("promoter_party_id").IsRequired();
+            entity.Property(batch => batch.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(batch => batch.PeriodStart).HasColumnName("period_start")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(batch => batch.PeriodEnd).HasColumnName("period_end")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(batch => batch.Status).HasColumnName("status")
+                .HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(batch => batch.TotalAmountCentimes).HasColumnName("total_amount_centimes").IsRequired();
+            entity.Property(batch => batch.CreatedAtUtcUnixMs).HasColumnName("created_at_utc_unix_ms").IsRequired();
+            entity.Property(batch => batch.ApprovedAtUtcUnixMs).HasColumnName("approved_at_utc_unix_ms");
+            entity.HasOne(batch => batch.PromoterParty).WithMany()
+                .HasForeignKey(batch => batch.PromoterPartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(batch => batch.TreasuryAccount).WithMany()
+                .HasForeignKey(batch => batch.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(batch => new { batch.PromoterPartyId, batch.PeriodStart, batch.PeriodEnd, batch.CreatedAtUtcUnixMs })
+                .HasDatabaseName("IX_promoter_payment_batches_promoter_period");
+        });
+
+        modelBuilder.Entity<PromoterPaymentBatchLineRecord>(entity =>
+        {
+            entity.ToTable("promoter_payment_batch_lines", table =>
+            {
+                table.HasCheckConstraint("CK_promoter_payment_batch_lines_source_type",
+                    "source_type IN ('BankLoanAllocation', 'ClientReceiptAllocation')");
+                table.HasCheckConstraint("CK_promoter_payment_batch_lines_amounts",
+                    "source_amount_centimes > 0 AND original_allocated_amount_centimes > 0 AND corrected_amount_centimes >= 0 " +
+                    "AND reserved_before_draft_centimes >= 0 AND available_at_draft_centimes > 0 " +
+                    "AND proposed_amount_centimes > 0 AND proposed_amount_centimes <= available_at_draft_centimes");
+                table.HasCheckConstraint("CK_promoter_payment_batch_lines_review",
+                    "(decision = 'Included' AND (proposed_amount_centimes = available_at_draft_centimes OR length(trim(review_reason)) > 0)) " +
+                    "OR (decision IN ('Excluded', 'Deferred') AND length(trim(review_reason)) > 0)");
+            });
+            entity.HasKey(line => line.Id);
+            entity.Property(line => line.Id).HasColumnName("id");
+            entity.Property(line => line.BatchId).HasColumnName("batch_id").IsRequired();
+            entity.Property(line => line.AllocationEntryId).HasColumnName("allocation_entry_id").IsRequired();
+            entity.Property(line => line.SourceLedgerEntryId).HasColumnName("source_ledger_entry_id").IsRequired();
+            entity.Property(line => line.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(line => line.ClientPartyId).HasColumnName("client_party_id").IsRequired();
+            entity.Property(line => line.OfficeFileId).HasColumnName("office_file_id").IsRequired();
+            entity.Property(line => line.SourceType).HasColumnName("source_type")
+                .HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(line => line.ClientName).HasColumnName("client_name").HasMaxLength(180).IsRequired();
+            entity.Property(line => line.OfficeFileReference).HasColumnName("office_file_reference").HasMaxLength(40).IsRequired();
+            entity.Property(line => line.ProjectReference).HasColumnName("project_reference").HasMaxLength(120);
+            entity.Property(line => line.PropertyUnitReference).HasColumnName("property_unit_reference").HasMaxLength(120);
+            entity.Property(line => line.SourceDate).HasColumnName("source_date")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(line => line.AllocationDate).HasColumnName("allocation_date")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(line => line.SourceReference).HasColumnName("source_reference").HasMaxLength(160).IsRequired();
+            entity.Property(line => line.FundingReference).HasColumnName("funding_reference").HasMaxLength(160);
+            entity.Property(line => line.FundingPartyName).HasColumnName("funding_party_name").HasMaxLength(180);
+            entity.Property(line => line.SourceAmountCentimes).HasColumnName("source_amount_centimes").IsRequired();
+            entity.Property(line => line.OriginalAllocatedAmountCentimes).HasColumnName("original_allocated_amount_centimes").IsRequired();
+            entity.Property(line => line.CorrectedAmountCentimes).HasColumnName("corrected_amount_centimes").IsRequired();
+            entity.Property(line => line.ReservedBeforeDraftCentimes).HasColumnName("reserved_before_draft_centimes").IsRequired();
+            entity.Property(line => line.AvailableAtDraftCentimes).HasColumnName("available_at_draft_centimes").IsRequired();
+            entity.Property(line => line.ProposedAmountCentimes).HasColumnName("proposed_amount_centimes").IsRequired();
+            entity.Property(line => line.Decision).HasColumnName("decision")
+                .HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(line => line.ReviewReason).HasColumnName("review_reason").HasMaxLength(300);
+            entity.HasOne(line => line.Batch).WithMany(batch => batch.Lines)
+                .HasForeignKey(line => line.BatchId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(line => line.AllocationEntry).WithMany()
+                .HasForeignKey(line => line.AllocationEntryId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(line => line.SourceLedgerEntry).WithMany()
+                .HasForeignKey(line => new { line.SourceLedgerEntryId, line.TreasuryAccountId })
+                .HasPrincipalKey(source => new { source.Id, source.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(line => line.TreasuryAccount).WithMany()
+                .HasForeignKey(line => line.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(line => line.ClientParty).WithMany()
+                .HasForeignKey(line => line.ClientPartyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(line => line.OfficeFile).WithMany()
+                .HasForeignKey(line => line.OfficeFileId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(line => new { line.BatchId, line.AllocationEntryId })
+                .IsUnique().HasDatabaseName("UX_promoter_payment_batch_lines_batch_allocation");
+            entity.HasIndex(line => line.AllocationEntryId)
+                .HasDatabaseName("IX_promoter_payment_batch_lines_allocation");
+            entity.HasIndex(line => new { line.BatchId, line.Decision })
+                .HasDatabaseName("IX_promoter_payment_batch_lines_batch_decision");
+        });
+
+        modelBuilder.Entity<PromoterPaymentBatchLineEventRecord>(entity =>
+        {
+            entity.ToTable("promoter_payment_batch_line_events", table =>
+            {
+                table.HasCheckConstraint("CK_promoter_payment_batch_line_events_sequence", "sequence > 0");
+                table.HasCheckConstraint("CK_promoter_payment_batch_line_events_amounts",
+                    "previous_amount_centimes > 0 AND new_amount_centimes > 0");
+            });
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).HasColumnName("id");
+            entity.Property(item => item.BatchId).HasColumnName("batch_id").IsRequired();
+            entity.Property(item => item.LineId).HasColumnName("line_id").IsRequired();
+            entity.Property(item => item.Sequence).HasColumnName("sequence").IsRequired();
+            entity.Property(item => item.EventType).HasColumnName("event_type")
+                .HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(item => item.PreviousDecision).HasColumnName("previous_decision")
+                .HasConversion<string>().HasMaxLength(16);
+            entity.Property(item => item.NewDecision).HasColumnName("new_decision")
+                .HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(item => item.PreviousAmountCentimes).HasColumnName("previous_amount_centimes").IsRequired();
+            entity.Property(item => item.NewAmountCentimes).HasColumnName("new_amount_centimes").IsRequired();
+            entity.Property(item => item.Reason).HasColumnName("reason").HasMaxLength(300);
+            entity.Property(item => item.RecordedAtUtcUnixMs).HasColumnName("recorded_at_utc_unix_ms").IsRequired();
+            entity.HasOne(item => item.Batch).WithMany()
+                .HasForeignKey(item => item.BatchId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(item => item.Line).WithMany(line => line.Events)
+                .HasForeignKey(item => item.LineId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(item => new { item.LineId, item.Sequence })
+                .IsUnique().HasDatabaseName("UX_promoter_payment_batch_line_events_sequence");
         });
 
         modelBuilder.Entity<DepositSettlementRecord>(entity =>
@@ -904,6 +1048,80 @@ public sealed class TaxVerificationRecord
     public long VerifiedAtUtcUnixMs { get; set; }
 }
 
+
+public sealed class PromoterPaymentBatchRecord
+{
+    public Guid Id { get; set; }
+    public Guid PromoterPartyId { get; set; }
+    public PartyRecord? PromoterParty { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public DateOnly PeriodStart { get; set; }
+    public DateOnly PeriodEnd { get; set; }
+    public PromoterPaymentBatchStatus Status { get; set; }
+    public long TotalAmountCentimes { get; set; }
+    public long CreatedAtUtcUnixMs { get; set; }
+    public long? ApprovedAtUtcUnixMs { get; set; }
+    public ICollection<PromoterPaymentBatchLineRecord> Lines { get; set; } = new List<PromoterPaymentBatchLineRecord>();
+}
+
+public sealed class PromoterPaymentBatchLineRecord
+{
+    public Guid Id { get; set; }
+    public Guid BatchId { get; set; }
+    public PromoterPaymentBatchRecord? Batch { get; set; }
+    public Guid AllocationEntryId { get; set; }
+    public SdcClientLedgerEntryRecord? AllocationEntry { get; set; }
+    public Guid SourceLedgerEntryId { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public LedgerEntryRecord? SourceLedgerEntry { get; set; }
+    public Guid ClientPartyId { get; set; }
+    public PartyRecord? ClientParty { get; set; }
+    public Guid OfficeFileId { get; set; }
+    public OfficeFileRecord? OfficeFile { get; set; }
+    public PromoterPaymentCandidateSourceType SourceType { get; set; }
+    public string ClientName { get; set; } = string.Empty;
+    public string OfficeFileReference { get; set; } = string.Empty;
+    public string? ProjectReference { get; set; }
+    public string? PropertyUnitReference { get; set; }
+    public DateOnly SourceDate { get; set; }
+    public DateOnly AllocationDate { get; set; }
+    public string SourceReference { get; set; } = string.Empty;
+    public string? FundingReference { get; set; }
+    public string? FundingPartyName { get; set; }
+    public long SourceAmountCentimes { get; set; }
+    public long OriginalAllocatedAmountCentimes { get; set; }
+    public long CorrectedAmountCentimes { get; set; }
+    public long ReservedBeforeDraftCentimes { get; set; }
+    public long AvailableAtDraftCentimes { get; set; }
+    public long ProposedAmountCentimes { get; set; }
+    public PromoterPaymentBatchLineDecision Decision { get; set; }
+    public string? ReviewReason { get; set; }
+    public ICollection<PromoterPaymentBatchLineEventRecord> Events { get; set; } = new List<PromoterPaymentBatchLineEventRecord>();
+}
+
+public enum PromoterPaymentBatchLineEventType
+{
+    Reviewed
+}
+
+public sealed class PromoterPaymentBatchLineEventRecord
+{
+    public Guid Id { get; set; }
+    public Guid BatchId { get; set; }
+    public PromoterPaymentBatchRecord? Batch { get; set; }
+    public Guid LineId { get; set; }
+    public PromoterPaymentBatchLineRecord? Line { get; set; }
+    public int Sequence { get; set; }
+    public PromoterPaymentBatchLineEventType EventType { get; set; }
+    public PromoterPaymentBatchLineDecision? PreviousDecision { get; set; }
+    public PromoterPaymentBatchLineDecision NewDecision { get; set; }
+    public long PreviousAmountCentimes { get; set; }
+    public long NewAmountCentimes { get; set; }
+    public string? Reason { get; set; }
+    public long RecordedAtUtcUnixMs { get; set; }
+}
 
 public sealed class DepositSettlementRecord
 {
