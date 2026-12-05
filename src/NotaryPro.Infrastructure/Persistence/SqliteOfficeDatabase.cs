@@ -863,6 +863,9 @@ internal static class SqliteSchemaMigrator
                     proposed_amount_centimes INTEGER NOT NULL CHECK (
                         proposed_amount_centimes > 0 AND proposed_amount_centimes <= available_at_draft_centimes
                     ),
+                    corrected_at_approval_centimes INTEGER NULL CHECK (corrected_at_approval_centimes >= 0),
+                    reserved_at_approval_centimes INTEGER NULL CHECK (reserved_at_approval_centimes >= 0),
+                    available_at_approval_centimes INTEGER NULL CHECK (available_at_approval_centimes >= 0),
                     decision TEXT NOT NULL CHECK (decision IN ('Included', 'Excluded', 'Deferred')),
                     review_reason TEXT NULL,
                     CONSTRAINT CK_promoter_payment_batch_lines_review CHECK (
