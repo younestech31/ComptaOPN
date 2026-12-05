@@ -69,6 +69,7 @@ public sealed class SqlitePromoterPaymentChequeRepository(
                 IssuedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
             context.PromoterPaymentCheques.Add(record);
+            await context.SaveChangesAsync(token);
             var issuedAt = DateTimeOffset.FromUnixTimeMilliseconds(record.IssuedAtUtcUnixMs);
             var issuedEvent = PromoterPaymentChequeEvent.Create(
                 record.Id,
