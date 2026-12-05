@@ -103,6 +103,11 @@ app.Use(async (context, next) =>
             _ => (500, "تعذر إتمام العملية على الخادم. لم يُعلن نجاح الحفظ؛ حدّث العرض للتحقق قبل إعادة المحاولة.")
         };
         if (status == 500) app.Logger.LogError("Web operation failed ({ExceptionType}); sensitive details omitted.", exception.GetType().Name);
+        // A download can fail before the first body byte. Never label an error JSON as a verified backup.
+        context.Response.ContentLength = null;
+        context.Response.ContentType = null;
+        context.Response.Headers.Remove("Content-Disposition");
+        context.Response.Headers.Remove("X-ComptaOPN-Backup-Sha256");
         context.Response.StatusCode = status;
         await context.Response.WriteAsJsonAsync(new { message });
     }

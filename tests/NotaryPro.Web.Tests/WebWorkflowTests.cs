@@ -238,6 +238,11 @@ public sealed class WebWorkflowTests
             {
                 using var rejected = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabaseReadOnly(downloaded, "Synthetic-WRONG-backup-key-2026");
             });
+            var rejectedDestination = Path.Combine(directory, "wrong-key-restore.db");
+            await Assert.ThrowsAnyAsync<Exception>(() => SqliteBackupRestoreService.RestoreEncryptedBackupAsync(
+                downloaded, rejectedDestination, "Synthetic-WRONG-backup-key-2026", Token));
+            Assert.False(File.Exists(rejectedDestination));
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)), Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(downloaded, Token))));
             var restored = Path.Combine(directory, "restored.db");
             await SqliteBackupRestoreService.RestoreEncryptedBackupAsync(downloaded, restored, Passphrase, Token);
             using var restoredFactory = new OfficeFactory(restored);
@@ -280,8 +285,11 @@ public sealed class WebWorkflowTests
                 Assert.Equal(HttpStatusCode.Conflict, concurrent.StatusCode);
                 Assert.Single(Directory.EnumerateDirectories(Path.Combine(directory, ".web-backup-staging")));
             }
-            finally { abort.Cancel(); }
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => inFlight);
+            finally
+            {
+                abort.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => inFlight);
+            }
             Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(directory, ".web-backup-staging")));
 
             await using var broken = new ControlledBackupStream { FailWrite = true };
@@ -292,6 +300,35 @@ public sealed class WebWorkflowTests
             Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(directory, ".web-backup-staging")));
             using var recovered = await client.PostAsync("/api/backups/download", null, Token);
             Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(directory, ".web-backup-staging")));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task OversizedEncryptedSnapshotReturnsAnError_NotAPartialDownload()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ComptaOPN-Backup-Limit-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "office.db");
+            using var factory = new OfficeFactory(path);
+            using var client = factory.Browser();
+            await Unlock(client);
+            // Temporary CI-only payload in a REAL encrypted database; no file is kept in the repository.
+            using (var connection = SqlCipherRuntimeGuard.OpenExistingEncryptedDatabase(path, Passphrase))
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "CREATE TABLE SyntheticBackupLimitProbe (Payload BLOB NOT NULL); INSERT INTO SyntheticBackupLimitProbe VALUES (zeroblob(67108864));";
+                await command.ExecuteNonQueryAsync(Token);
+            }
+            using var response = await client.PostAsync("/api/backups/download", null, Token);
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+            Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+            Assert.Null(response.Content.Headers.ContentDisposition);
+            Assert.False(response.Headers.Contains("X-ComptaOPN-Backup-Sha256"));
+            Assert.Contains("64 MiB", (await response.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("message").GetString());
             Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(directory, ".web-backup-staging")));
         }
         finally { Directory.Delete(directory, recursive: true); }
@@ -308,7 +345,7 @@ public sealed class WebWorkflowTests
             Writing.TrySetResult();
             await Release.Task.WaitAsync(cancellationToken);
             if (FailWrite) throw new IOException("Synthetic response write failure.");
-            await base.WriteAsync(buffer, cancellationToken);
+            base.Write(buffer.Span);
         }
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
             WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();

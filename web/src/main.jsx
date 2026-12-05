@@ -218,8 +218,8 @@ function App() {
               والطباعة غير مكتملتين.
             </li>
             <li>
-              نجح بناء C# واختبارات HTTP الثلاثة والتخزين المشفّر وإعادة إنشاء
-              المضيف في CI على Windows وLinux. هذا ليس إثبات مطابقة شاملة.
+              نجح بناء C# واختبارات HTTP والتخزين المشفّر وإعادة إنشاء المضيف في
+              CI على Windows وLinux. هذا ليس إثبات مطابقة شاملة.
             </li>
             <li>
               المقارنة مع Windows للحقول والاختيارات والأخطاء والأرصدة والتقارير
@@ -337,7 +337,10 @@ function App() {
           aria-labelledby="backup-title"
           onCancel={(event) => {
             event.preventDefault();
-            if (!busy) setBackupOpen(false);
+            if (!busy) {
+              setBackupOpen(false);
+              setBackupFile(null);
+            }
           }}
         >
           <h2 id="backup-title">تأكيد النسخ الاحتياطي المشفّر</h2>

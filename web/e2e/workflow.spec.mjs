@@ -43,6 +43,11 @@ test("XAML renderer executes shared C# commands, preserves data on reload, and i
     .click();
   await expect(backupDialog).toHaveCount(0);
   expect(backupRequests).toBe(0);
+  await backupButton.click();
+  await expect(backupDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(backupDialog).toHaveCount(0);
+  expect(backupRequests).toBe(0);
   await expect(page.locator("[data-table]")).toHaveCount(25);
   await page
     .locator('[data-binding="NewFileReference"]')
