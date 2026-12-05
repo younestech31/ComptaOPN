@@ -268,6 +268,93 @@ public sealed class PromoterPaymentEligibilityTests
         }
     }
 
+    [Fact]
+    public async Task PromoterBatchApproval_ReservesPartialAllocation_AndRejectsOverlappingDraft()
+    {
+        var path = NewDatabasePath();
+        try
+        {
+            using var database = new SqliteOfficeDatabase(path, Key);
+            await database.InitializeAsync(CancellationToken);
+            var clock = new FixedClock(new DateTimeOffset(2026, 12, 5, 8, 0, 0, TimeSpan.Zero));
+            var parties = new SqliteSdcClientSubledgerRepository(database);
+            var borrower = await AddPartyAsync(parties, "Synthetic Batch Borrower", PartyType.Individual, clock);
+            var promoter = await AddPartyAsync(parties, "Synthetic Batch Promoter", PartyType.Organization, clock);
+            var file = await AddFileAsync(database, "SYN-BATCH-FILE-001", clock);
+
+            var sdc = new SdcLedgerService(new SqliteSdcLedgerRepository(database), clock);
+            var subledger = new SdcClientSubledgerService(parties, clock);
+            var receipt = await RegisterAndPostAsync(sdc, 100000m, "SYN-BATCH-RECEIPT-001");
+            await subledger.AllocateReceiptAsync(
+                borrower.Id, receipt.Id, Money.FromDinars(60000m),
+                new DateOnly(2026, 12, 5), "SYN-BATCH-ALLOCATION-001", null,
+                CancellationToken, file.Id, promoter.Id, null,
+                "SYN-BATCH-PROJECT-001", "SYN-BATCH-UNIT-001");
+
+            var eligibilityRepository = new SqlitePromoterPaymentEligibilityRepository(database);
+            var eligibilityService = new PromoterPaymentEligibilityService(eligibilityRepository);
+            var batchRepository = new SqlitePromoterPaymentBatchRepository(database);
+            var batchService = new PromoterPaymentBatchService(eligibilityService, batchRepository);
+
+            var initial = await eligibilityService.GetCandidatesAsync(
+                promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+            var candidate = Assert.Single(initial.EligibleCandidates);
+            Assert.Equal(Money.FromDinars(60000m), candidate.EligibleAmount);
+            Assert.Equal(Money.Zero, candidate.ReservedAmount);
+
+            // Drafts do not reserve money. Two drafts may overlap, but only the
+            // remaining corrected and unreserved portion can be approved.
+            var firstDraft = await batchService.CreateDraftAsync(
+                promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+            var secondDraft = await batchService.CreateDraftAsync(
+                promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+            var firstLine = Assert.Single(firstDraft.Lines);
+            var secondLine = Assert.Single(secondDraft.Lines);
+
+            await Assert.ThrowsAsync<ArgumentException>(() => batchService.ReviewLineAsync(
+                firstDraft.Id, firstLine.Id, PromoterPaymentBatchLineDecision.Excluded,
+                firstLine.ProposedAmountCentimes, null, CancellationToken));
+
+            var partialAmount = Money.FromDinars(40000m).Centimes;
+            await batchService.ReviewLineAsync(
+                firstDraft.Id, firstLine.Id, PromoterPaymentBatchLineDecision.Included,
+                partialAmount, "تقسيم جزئي موثق للاعتماد", CancellationToken);
+
+            var approvedFirst = await batchService.ApproveAsync(firstDraft.Id, CancellationToken);
+            Assert.Equal(PromoterPaymentBatchStatus.Approved, approvedFirst.Status);
+            Assert.Equal(partialAmount, approvedFirst.TotalAmountCentimes);
+
+            // The second draft was created before the first approval. Approval
+            // must re-read source corrections and approved reservations in its
+            // database transaction instead of trusting the old draft snapshot.
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                batchService.ApproveAsync(secondDraft.Id, CancellationToken));
+
+            var remainingAmount = Money.FromDinars(20000m).Centimes;
+            await batchService.ReviewLineAsync(
+                secondDraft.Id, secondLine.Id, PromoterPaymentBatchLineDecision.Included,
+                remainingAmount, "اعتماد المتبقي غير المستخدم فقط", CancellationToken);
+            var approvedSecond = await batchService.ApproveAsync(secondDraft.Id, CancellationToken);
+            Assert.Equal(PromoterPaymentBatchStatus.Approved, approvedSecond.Status);
+            Assert.Equal(remainingAmount, approvedSecond.TotalAmountCentimes);
+
+            var afterBoth = await eligibilityService.GetCandidatesAsync(
+                promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
+            Assert.Empty(afterBoth.EligibleCandidates);
+            Assert.Equal(Money.Zero, afterBoth.TotalEligibleAmount);
+
+            var allBatches = await batchService.ListAsync(CancellationToken);
+            Assert.Equal(2, allBatches.Count(item => item.Status == PromoterPaymentBatchStatus.Approved));
+            Assert.Equal(Money.FromDinars(60000m).Centimes,
+                allBatches.Where(item => item.Status == PromoterPaymentBatchStatus.Approved)
+                    .Sum(item => item.TotalAmountCentimes));
+        }
+        finally
+        {
+            DeleteDatabaseFiles(path);
+        }
+    }
+
     private static async Task<Party> AddPartyAsync(
         SqliteSdcClientSubledgerRepository repository,
         string name,
