@@ -336,6 +336,9 @@ public sealed class SqlitePromoterPaymentBatchRepository(
                     && string.IsNullOrWhiteSpace(line.ReviewReason))
                     throw new InvalidOperationException("A reason is required for a partial allocation.");
 
+                line.CorrectedAtApprovalCentimes = corrected;
+                line.ReservedAtApprovalCentimes = reserved;
+                line.AvailableAtApprovalCentimes = remaining;
                 total = checked(total + line.ProposedAmountCentimes);
             }
 
