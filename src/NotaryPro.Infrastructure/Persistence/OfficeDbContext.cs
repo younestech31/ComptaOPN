@@ -1099,6 +1099,9 @@ public sealed class PromoterPaymentBatchLineRecord
     public long ReservedBeforeDraftCentimes { get; set; }
     public long AvailableAtDraftCentimes { get; set; }
     public long ProposedAmountCentimes { get; set; }
+    public long? CorrectedAtApprovalCentimes { get; set; }
+    public long? ReservedAtApprovalCentimes { get; set; }
+    public long? AvailableAtApprovalCentimes { get; set; }
     public PromoterPaymentBatchLineDecision Decision { get; set; }
     public string? ReviewReason { get; set; }
     public ICollection<PromoterPaymentBatchLineEventRecord> Events { get; set; } = new List<PromoterPaymentBatchLineEventRecord>();
