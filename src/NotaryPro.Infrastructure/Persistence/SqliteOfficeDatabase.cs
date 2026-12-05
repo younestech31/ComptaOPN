@@ -1286,9 +1286,16 @@ internal static class SqliteSchemaMigrator
             cancellationToken.ThrowIfCancellationRequested();
 
             using var transaction = connection.BeginTransaction();
+            var depositSourceColumnAlreadyExists = migration.Version == 15
+                && ColumnExists(connection, transaction, "office_deposits", "source_ledger_entry_id");
             foreach (var sql in migration.Commands)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (migration.Version == 15
+                    && depositSourceColumnAlreadyExists
+                    && sql.StartsWith("ALTER TABLE office_deposits", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = sql;
@@ -1320,6 +1327,25 @@ internal static class SqliteSchemaMigrator
             transaction.Commit();
             currentVersion = migration.Version;
         }
+    }
+
+    private static bool ColumnExists(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string tableName,
+        string columnName)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"PRAGMA table_info({tableName});";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), columnName, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 }
 
