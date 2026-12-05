@@ -276,8 +276,12 @@ public sealed class SqlitePromoterPaymentChequeRepository(
 
                     await context.SaveChangesAsync(token);
 
+                    var expectedChequeIds = approvedNetLines
+                        .Select(item => item.SettlementChequeId)
+                        .Distinct()
+                        .ToArray();
                     var settlementIds = await context.DepositSettlementCheques.AsNoTracking()
-                        .Where(item => expectedLineIds.Contains(item.PromoterPaymentBatchLineId))
+                        .Where(item => expectedChequeIds.Contains(item.Id))
                         .Select(item => item.SettlementId)
                         .Distinct()
                         .ToListAsync(token);
