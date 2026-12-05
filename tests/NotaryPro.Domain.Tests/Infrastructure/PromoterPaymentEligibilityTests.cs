@@ -297,6 +297,12 @@ public sealed class PromoterPaymentEligibilityTests
             await Assert.ThrowsAsync<ArgumentException>(() => batchService.ReviewLineAsync(
                 draft.Id, draftLine.Id, PromoterPaymentBatchLineDecision.Deferred,
                 Money.FromDinars(75000m).Centimes, null, CancellationToken));
+            await batchService.ReviewLineAsync(
+                draft.Id, draftLine.Id, PromoterPaymentBatchLineDecision.Deferred,
+                Money.FromDinars(75000m).Centimes, "تأجيل موثق للمراجعة", CancellationToken);
+            await batchService.ReviewLineAsync(
+                draft.Id, draftLine.Id, PromoterPaymentBatchLineDecision.Included,
+                Money.FromDinars(75000m).Centimes, "إعادة إدراج بعد اكتمال المراجعة", CancellationToken);
 
             var approved = await batchService.ApproveAsync(draft.Id, CancellationToken);
             Assert.Equal(PromoterPaymentBatchStatus.Approved, approved.Status);
