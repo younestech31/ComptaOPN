@@ -197,6 +197,14 @@ public sealed class PromoterPaymentChequeTests
 
             var sourceReceipt = await RegisterAndPostAsync(
                 sdc, 80000m, "SYN-NET-BATCH-SOURCE-001");
+            var allocationReceipt = await RegisterAndPostAsync(
+                sdc, 20000m, "SYN-NET-BATCH-CLIENT-RECEIPT-001");
+            var subledger = new SdcClientSubledgerService(parties, clock);
+            await subledger.AllocateReceiptAsync(
+                depositor.Id, allocationReceipt.Id, Money.FromDinars(20000m),
+                new DateOnly(2026, 12, 2), "SYN-NET-BATCH-CLIENT-ALLOCATION-001",
+                null, CancellationToken, file.Id, promoter.Id, null,
+                "SYN-NET-BATCH-PROJECT-001", "SYN-NET-BATCH-UNIT-001");
             var deposit = await depositService.RegisterDepositAsync(
                 TreasuryAccountCode.SDC, file.Id, depositor.Id, promoter.Id, promoter.Id,
                 Money.FromDinars(80000m), new DateOnly(2026, 12, 2),
@@ -223,23 +231,30 @@ public sealed class PromoterPaymentChequeTests
 
             var draft = await batchService.CreateDraftAsync(
                 promoter.Id, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 5), CancellationToken);
-            var draftLine = Assert.Single(draft.Lines);
-            Assert.Equal(PromoterPaymentCandidateSourceType.DepositNet, draftLine.SourceType);
+            Assert.Equal(2, draft.Lines.Count);
+            var draftLine = Assert.Single(
+                draft.Lines, item => item.SourceType == PromoterPaymentCandidateSourceType.DepositNet);
+            var allocationDraftLine = Assert.Single(
+                draft.Lines, item => item.SourceType == PromoterPaymentCandidateSourceType.ClientReceiptAllocation);
             Assert.Equal(netCheque.Id, draftLine.SettlementChequeId);
             Assert.Equal(Money.FromDinars(75000m).Centimes, draftLine.ProposedAmountCentimes);
+            Assert.Equal(Money.FromDinars(20000m).Centimes, allocationDraftLine.ProposedAmountCentimes);
 
             var approved = await batchService.ApproveAsync(draft.Id, CancellationToken);
             Assert.Equal(PromoterPaymentBatchStatus.Approved, approved.Status);
-            Assert.Equal(Money.FromDinars(75000m).Centimes, approved.TotalAmountCentimes);
+            Assert.Equal(Money.FromDinars(95000m).Centimes, approved.TotalAmountCentimes);
 
             var aggregateCheque = await promoterChequeService.IssueAsync(
                 approved.Id, "SYN-NET-BATCH-PROMOTER-CHQ-001",
                 new DateOnly(2026, 12, 5), CancellationToken);
             Assert.Equal(promoter.Id, aggregateCheque.PayeePartyId);
-            Assert.Equal(Money.FromDinars(75000m).Centimes, aggregateCheque.AmountCentimes);
+            Assert.Equal(Money.FromDinars(95000m).Centimes, aggregateCheque.AmountCentimes);
             var report = await promoterChequeService.GetReportAsync(approved.Id, CancellationToken);
-            var reportLine = Assert.Single(report.Lines);
-            Assert.Equal(PromoterPaymentCandidateSourceType.DepositNet, reportLine.SourceType);
+            Assert.Equal(2, report.Lines.Count);
+            var reportLine = Assert.Single(
+                report.Lines, item => item.SourceType == PromoterPaymentCandidateSourceType.DepositNet);
+            Assert.Contains(report.Lines,
+                item => item.SourceType == PromoterPaymentCandidateSourceType.ClientReceiptAllocation);
             Assert.Null(reportLine.ClientName);
             Assert.Null(reportLine.AllocationDate);
             Assert.Equal(netCheque.Id, reportLine.SettlementChequeId);
@@ -248,7 +263,7 @@ public sealed class PromoterPaymentChequeTests
                 approved.Id, PromoterPaymentChequeEventType.Delivered,
                 "SYN-NET-BATCH-AGGREGATE-DELIVERY-001", null, null, CancellationToken);
             var aggregateDebit = await sdc.RegisterPendingAsync(
-                LedgerDirection.Disbursement, Money.FromDinars(75000m),
+                LedgerDirection.Disbursement, Money.FromDinars(95000m),
                 new DateOnly(2026, 12, 5), "SYN-NET-BATCH-AGGREGATE-DEBIT-001",
                 null, CancellationToken);
             await sdc.PostAsync(
