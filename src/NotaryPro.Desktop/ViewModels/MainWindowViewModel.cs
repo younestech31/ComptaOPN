@@ -171,6 +171,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _promoterChequeEventEvidenceReference = string.Empty;
     private string _promoterChequeEventNotes = string.Empty;
     private Guid? _selectedPromoterChequeClearingEntryId;
+    private IReadOnlyList<ChoiceItem<Guid>> _promoterChequeClearingEntryOptions = [];
     private IReadOnlyList<LedgerEntry> _availablePromoterChequeClearingEntries = [];
     private string _promoterChequeLifecycleSummaryText = "حدّد دفعة مرقٍ ثم حدّث سجل الشيك.";
     private PromoterPaymentReportSnapshot? _loadedPromoterPaymentReport;
@@ -378,7 +379,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public IReadOnlyList<ChoiceItem<TreasuryAccountCode>> DepositAccountOptions { get; }
     public IReadOnlyList<ChoiceItem<DepositSettlementChequeEventType>> DepositSettlementChequeEventOptions { get; }
     public IReadOnlyList<ChoiceItem<PromoterPaymentChequeEventType>> PromoterPaymentChequeEventOptions { get; }
-    public IReadOnlyList<ChoiceItem<Guid>> PromoterChequeClearingEntryOptions { get; private set; } = [];
+    public IReadOnlyList<ChoiceItem<Guid>> PromoterChequeClearingEntryOptions { get => _promoterChequeClearingEntryOptions; private set => SetProperty(ref _promoterChequeClearingEntryOptions, value); }
     public IReadOnlyList<ChoiceItem<Guid>> SettlementClearingEntryOptions { get; private set; } = [];
     public IReadOnlyList<OfficeDepositRow> SettlementDepositOptions { get; private set; } = [];
     public IReadOnlyList<ChoiceItem<Guid>> PromoterEligibilityOptions { get; private set; } = [];
