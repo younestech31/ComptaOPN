@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Data;
 using System.Windows.Input;
+using NotaryPro.Desktop;
 using NotaryPro.Application.Abstractions;
 using NotaryPro.Application.Workspace;
 using NotaryPro.Application.Workspace.Requests;
@@ -65,6 +66,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly IDepositSettlementService _depositSettlementService;
     private readonly IPromoterPaymentEligibilityService _promoterPaymentEligibilityService;
     private readonly IPromoterPaymentBatchService _promoterPaymentBatchService;
+    private readonly IPromoterPaymentChequeService _promoterPaymentChequeService;
     private string _newClientName = string.Empty;
     private PartyType _selectedClientType = PartyType.Individual;
     private Guid? _selectedClientId;
@@ -162,6 +164,10 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _batchLineReviewReason = string.Empty;
     private string _promoterBatchSummaryText = "أنشئ مسودة بعد استخراج المبالغ المؤهلة لمراجعتها قبل الاعتماد.";
     private IReadOnlyList<PromoterPaymentBatchSnapshot> _loadedPromoterBatches = [];
+    private string _promoterOutgoingChequeNumber = string.Empty;
+    private DateTime? _promoterOutgoingChequeDate = DateTime.Today;
+    private string _promoterChequeSummaryText = "لا يوجد شيك مسجل للدفعة المحددة.";
+    private PromoterPaymentReportSnapshot? _loadedPromoterPaymentReport;
 
     public MainWindowViewModel(
         IOfficeWorkspaceService workspace,
@@ -176,7 +182,8 @@ public sealed class MainWindowViewModel : ObservableObject
         ITaxVerificationService taxVerificationService,
         IDepositSettlementService depositSettlementService,
         IPromoterPaymentEligibilityService promoterPaymentEligibilityService,
-        IPromoterPaymentBatchService promoterPaymentBatchService)
+        IPromoterPaymentBatchService promoterPaymentBatchService,
+        IPromoterPaymentChequeService promoterPaymentChequeService)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _partyService = partyService ?? throw new ArgumentNullException(nameof(partyService));
@@ -191,6 +198,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _depositSettlementService = depositSettlementService ?? throw new ArgumentNullException(nameof(depositSettlementService));
         _promoterPaymentEligibilityService = promoterPaymentEligibilityService ?? throw new ArgumentNullException(nameof(promoterPaymentEligibilityService));
         _promoterPaymentBatchService = promoterPaymentBatchService ?? throw new ArgumentNullException(nameof(promoterPaymentBatchService));
+        _promoterPaymentChequeService = promoterPaymentChequeService ?? throw new ArgumentNullException(nameof(promoterPaymentChequeService));
 
         CreateFileCommand = new AsyncRelayCommand(CreateFileAsync);
         RegisterMovementCommand = new AsyncRelayCommand(RegisterMovementAsync);
@@ -235,6 +243,9 @@ public sealed class MainWindowViewModel : ObservableObject
         ReviewSelectedPromoterPaymentBatchLineCommand = new AsyncRelayCommand(ReviewSelectedPromoterPaymentBatchLineAsync);
         ApproveSelectedPromoterPaymentBatchCommand = new AsyncRelayCommand(ApproveSelectedPromoterPaymentBatchAsync);
         RefreshPromoterPaymentBatchesCommand = new AsyncRelayCommand(RefreshPromoterPaymentBatchesAsync);
+        IssuePromoterPaymentChequeCommand = new AsyncRelayCommand(IssuePromoterPaymentChequeAsync);
+        RefreshPromoterPaymentReportCommand = new AsyncRelayCommand(RefreshPromoterPaymentReportAsync);
+        PrintPromoterPaymentReportCommand = new AsyncRelayCommand(PrintPromoterPaymentReportAsync);
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
@@ -336,6 +347,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<PromoterPaymentBlockedRow> PromoterPaymentBlockedRows { get; } = [];
     public ObservableCollection<PromoterPaymentBatchRow> PromoterPaymentBatchRows { get; } = [];
     public ObservableCollection<PromoterPaymentBatchLineRow> PromoterPaymentBatchLineRows { get; } = [];
+    public ObservableCollection<PromoterPaymentReportLineRow> PromoterPaymentReportLineRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -402,6 +414,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand ReviewSelectedPromoterPaymentBatchLineCommand { get; }
     public ICommand ApproveSelectedPromoterPaymentBatchCommand { get; }
     public ICommand RefreshPromoterPaymentBatchesCommand { get; }
+    public ICommand IssuePromoterPaymentChequeCommand { get; }
+    public ICommand RefreshPromoterPaymentReportCommand { get; }
+    public ICommand PrintPromoterPaymentReportCommand { get; }
 
     public string NewFileReference
     {
@@ -772,6 +787,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public string BatchLineAmountText { get => _batchLineAmountText; set => SetProperty(ref _batchLineAmountText, value); }
     public string BatchLineReviewReason { get => _batchLineReviewReason; set => SetProperty(ref _batchLineReviewReason, value); }
     public string PromoterBatchSummaryText { get => _promoterBatchSummaryText; private set => SetProperty(ref _promoterBatchSummaryText, value); }
+    public string PromoterOutgoingChequeNumber { get => _promoterOutgoingChequeNumber; set => SetProperty(ref _promoterOutgoingChequeNumber, value); }
+    public DateTime? PromoterOutgoingChequeDate { get => _promoterOutgoingChequeDate; set => SetProperty(ref _promoterOutgoingChequeDate, value); }
+    public string PromoterChequeSummaryText { get => _promoterChequeSummaryText; private set => SetProperty(ref _promoterChequeSummaryText, value); }
     public Guid? SelectedDepositSettlementId
     {
         get => _selectedDepositSettlementId;
@@ -2303,6 +2321,119 @@ public sealed class MainWindowViewModel : ObservableObject
         }
     }
 
+    private async Task IssuePromoterPaymentChequeAsync()
+    {
+        try
+        {
+            if (SelectedPromoterPaymentBatchId is not Guid batchId)
+            {
+                StatusMessage = "اختر دفعة مرقي أولاً.";
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(PromoterOutgoingChequeNumber)
+                || PromoterOutgoingChequeDate is null)
+            {
+                StatusMessage = "أدخل رقم الشيك وتاريخه قبل التسجيل.";
+                return;
+            }
+
+            var cheque = await _promoterPaymentChequeService.IssueAsync(
+                batchId,
+                PromoterOutgoingChequeNumber,
+                DateOnly.FromDateTime(PromoterOutgoingChequeDate.Value));
+            var report = await _promoterPaymentChequeService.GetReportAsync(batchId);
+            LoadPromoterPaymentReport(report);
+            PromoterChequeSummaryText =
+                $"سُجل الشيك رقم {cheque.ChequeNumber} بتاريخ {cheque.ChequeDate:dd/MM/yyyy} " +
+                $"لصالح {cheque.PayeeName} بمبلغ {(cheque.AmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR"))} دج على حساب {cheque.TreasuryAccountCode}.";
+            StatusMessage = "تم تسجيل شيك المرقي وتوليد التقرير من تفاصيل الدفعة المعتمدة.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل شيك المرقي: {exception.Message}";
+        }
+    }
+
+    private async Task RefreshPromoterPaymentReportAsync()
+    {
+        try
+        {
+            if (SelectedPromoterPaymentBatchId is not Guid batchId)
+            {
+                _loadedPromoterPaymentReport = null;
+                PromoterPaymentReportLineRows.Clear();
+                PromoterChequeSummaryText = "اختر دفعة مرقي لعرض تقريرها.";
+                return;
+            }
+
+            var report = await _promoterPaymentChequeService.GetReportAsync(batchId);
+            LoadPromoterPaymentReport(report);
+            PromoterChequeSummaryText =
+                $"الشيك {report.Cheque.ChequeNumber} | {report.Cheque.ChequeDate:dd/MM/yyyy} | " +
+                $"{report.Cheque.PayeeName} | {report.TreasuryAccountCode} | " +
+                $"{(report.TotalAmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR"))} دج";
+        }
+        catch (InvalidOperationException exception)
+        {
+            _loadedPromoterPaymentReport = null;
+            PromoterPaymentReportLineRows.Clear();
+            PromoterChequeSummaryText = exception.Message;
+            StatusMessage = exception.Message;
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تحديث تقرير دفعة المرقي: {exception.Message}";
+        }
+    }
+
+    private void LoadPromoterPaymentReport(PromoterPaymentReportSnapshot report)
+    {
+        _loadedPromoterPaymentReport = report;
+        PromoterPaymentReportLineRows.Clear();
+        foreach (var line in report.Lines)
+        {
+            var funding = string.Join(" — ", new[]
+            {
+                line.FundingPartyName,
+                line.FundingReference
+            }.Where(value => !string.IsNullOrWhiteSpace(value)));
+            PromoterPaymentReportLineRows.Add(new PromoterPaymentReportLineRow(
+                line.ClientName,
+                line.OfficeFileReference,
+                line.ProjectReference ?? "—",
+                line.PropertyUnitReference ?? "—",
+                line.SourceType == PromoterPaymentCandidateSourceType.BankLoanAllocation
+                    ? "قرض بنكي محصّل"
+                    : "مقبوض زبون",
+                string.IsNullOrWhiteSpace(funding) ? "—" : funding,
+                line.SourceReference,
+                (line.ProposedAmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR"))));
+        }
+    }
+
+    private Task PrintPromoterPaymentReportAsync()
+    {
+        try
+        {
+            if (_loadedPromoterPaymentReport is null)
+            {
+                StatusMessage = "سجل الشيك أو حدّث التقرير قبل الطباعة.";
+                return Task.CompletedTask;
+            }
+
+            var printed = PromoterPaymentReportPrinter.Print(_loadedPromoterPaymentReport);
+            StatusMessage = printed
+                ? "أُرسل التقرير الثابت إلى الطابعة."
+                : "أُلغيت الطباعة؛ بقي التقرير محفوظاً ويمكن إعادة طباعته.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذرت طباعة تقرير المرقي: {exception.Message}";
+        }
+
+        return Task.CompletedTask;
+    }
+
     private async Task ExtractPromoterEligibilityAsync()
     {
         try
@@ -2741,6 +2872,15 @@ public sealed record DepositSettlementRow(Guid Id, Guid DepositId, string Deposi
 public sealed record DepositSettlementChequeRow(Guid Id, Guid TreasuryAccountId, long AmountCentimes, string ChequeTypeLabel, string PayeeName, string AmountText, string StatusLabel, string ChequeNumber, string EvidenceReference, string Notes);
 public sealed record PromoterPaymentCandidateRow(Guid Id, string SourceTypeLabel, string ClientName, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string SourceDateText, string AllocationDateText, string SourceReference, string FundingReference, string FundingPartyName, string SourceAmountText, string OriginalAllocatedAmountText, string CorrectedAmountText, string ReservedAmountText, string EligibleAmountText);
 public sealed record PromoterPaymentBatchRow(Guid Id, string PromoterName, string PeriodText, string TotalAmountText, string StatusLabel, int ItemCount, int IncludedCount);
+public sealed record PromoterPaymentReportLineRow(
+    string ClientName,
+    string OfficeFileReference,
+    string ProjectReference,
+    string PropertyUnitReference,
+    string SourceTypeLabel,
+    string FundingReference,
+    string SourceReference,
+    string ProposedAmountText);
 public sealed record PromoterPaymentBatchLineRow(
     Guid Id,
     string ClientName,

@@ -10,7 +10,7 @@ namespace NotaryPro.Infrastructure.Persistence;
 /// </summary>
 public sealed class SqliteOfficeDatabase : IDisposable
 {
-    internal const int CurrentSchemaVersion = 12;
+    internal const int CurrentSchemaVersion = 13;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string? _passphrase;
@@ -1014,6 +1014,70 @@ internal static class SqliteSchemaMigrator
                 WHEN OLD.status = 'Approved'
                 BEGIN
                     SELECT RAISE(ABORT, 'An approved promoter batch is immutable.');
+                END;
+                """
+            ]),
+        new(
+            13,
+            "20261205_0012_promoter_payment_cheques",
+            [
+                """
+                CREATE TABLE IF NOT EXISTS promoter_payment_cheques (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    batch_id TEXT NOT NULL UNIQUE,
+                    treasury_account_id TEXT NOT NULL,
+                    payee_party_id TEXT NOT NULL,
+                    cheque_number TEXT NOT NULL COLLATE NOCASE CHECK (length(trim(cheque_number)) > 0),
+                    cheque_date TEXT NOT NULL CHECK (length(cheque_date) = 10),
+                    amount_centimes INTEGER NOT NULL CHECK (amount_centimes > 0),
+                    issued_at_utc_unix_ms INTEGER NOT NULL CHECK (issued_at_utc_unix_ms > 0),
+                    FOREIGN KEY (batch_id) REFERENCES promoter_payment_batches(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (treasury_account_id) REFERENCES treasury_accounts(id) ON DELETE RESTRICT,
+                    FOREIGN KEY (payee_party_id) REFERENCES parties(id) ON DELETE RESTRICT
+                );
+                """,
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS UX_promoter_payment_cheques_account_number
+                    ON promoter_payment_cheques(treasury_account_id, cheque_number);
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_cheques_insert_approved_batch_only
+                BEFORE INSERT ON promoter_payment_cheques
+                WHEN
+                    COALESCE((SELECT status FROM promoter_payment_batches WHERE id = NEW.batch_id), '') <> 'Approved'
+                    OR NEW.treasury_account_id <> COALESCE((
+                        SELECT treasury_account_id FROM promoter_payment_batches WHERE id = NEW.batch_id
+                    ), '')
+                    OR NEW.payee_party_id <> COALESCE((
+                        SELECT promoter_party_id FROM promoter_payment_batches WHERE id = NEW.batch_id
+                    ), '')
+                    OR NEW.amount_centimes <> COALESCE((
+                        SELECT total_amount_centimes FROM promoter_payment_batches WHERE id = NEW.batch_id
+                    ), 0)
+                    OR NEW.amount_centimes <> COALESCE((
+                        SELECT SUM(proposed_amount_centimes)
+                        FROM promoter_payment_batch_lines
+                        WHERE batch_id = NEW.batch_id AND decision = 'Included'
+                    ), 0)
+                    OR COALESCE((
+                        SELECT code FROM treasury_accounts WHERE id = NEW.treasury_account_id
+                    ), '') <> 'SDC'
+                BEGIN
+                    SELECT RAISE(ABORT, 'A promoter cheque must exactly match an approved SDC batch payable to its promoter.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_cheques_no_update
+                BEFORE UPDATE ON promoter_payment_cheques
+                BEGIN
+                    SELECT RAISE(ABORT, 'Issued promoter cheques are immutable.');
+                END;
+                """,
+                """
+                CREATE TRIGGER IF NOT EXISTS TR_promoter_payment_cheques_no_delete
+                BEFORE DELETE ON promoter_payment_cheques
+                BEGIN
+                    SELECT RAISE(ABORT, 'Issued promoter cheques cannot be deleted.');
                 END;
                 """
             ])

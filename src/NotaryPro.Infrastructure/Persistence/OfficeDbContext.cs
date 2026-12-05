@@ -35,6 +35,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
     public DbSet<PromoterPaymentBatchRecord> PromoterPaymentBatches => Set<PromoterPaymentBatchRecord>();
     public DbSet<PromoterPaymentBatchLineRecord> PromoterPaymentBatchLines => Set<PromoterPaymentBatchLineRecord>();
     public DbSet<PromoterPaymentBatchLineEventRecord> PromoterPaymentBatchLineEvents => Set<PromoterPaymentBatchLineEventRecord>();
+    public DbSet<PromoterPaymentChequeRecord> PromoterPaymentCheques => Set<PromoterPaymentChequeRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -493,6 +494,43 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasForeignKey(item => item.LineId).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(item => new { item.LineId, item.Sequence })
                 .IsUnique().HasDatabaseName("UX_promoter_payment_batch_line_events_sequence");
+        });
+
+        modelBuilder.Entity<PromoterPaymentChequeRecord>(entity =>
+        {
+            entity.ToTable("promoter_payment_cheques", table =>
+            {
+                table.HasCheckConstraint("CK_promoter_payment_cheques_amount", "amount_centimes > 0");
+                table.HasCheckConstraint("CK_promoter_payment_cheques_number", "length(trim(cheque_number)) > 0");
+                table.HasCheckConstraint("CK_promoter_payment_cheques_date", "length(cheque_date) = 10");
+            });
+            entity.HasKey(cheque => cheque.Id);
+            entity.Property(cheque => cheque.Id).HasColumnName("id");
+            entity.Property(cheque => cheque.BatchId).HasColumnName("batch_id").IsRequired();
+            entity.Property(cheque => cheque.TreasuryAccountId).HasColumnName("treasury_account_id").IsRequired();
+            entity.Property(cheque => cheque.PayeePartyId).HasColumnName("payee_party_id").IsRequired();
+            entity.Property(cheque => cheque.ChequeNumber).HasColumnName("cheque_number")
+                .HasMaxLength(40).UseCollation("NOCASE").IsRequired();
+            entity.Property(cheque => cheque.ChequeDate).HasColumnName("cheque_date")
+                .HasConversion(
+                    date => date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    value => DateOnly.ParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                .HasMaxLength(10).IsRequired();
+            entity.Property(cheque => cheque.AmountCentimes).HasColumnName("amount_centimes").IsRequired();
+            entity.Property(cheque => cheque.IssuedAtUtcUnixMs).HasColumnName("issued_at_utc_unix_ms").IsRequired();
+            entity.HasOne(cheque => cheque.Batch).WithOne()
+                .HasForeignKey<PromoterPaymentChequeRecord>(cheque => cheque.BatchId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(cheque => cheque.TreasuryAccount).WithMany()
+                .HasForeignKey(cheque => cheque.TreasuryAccountId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(cheque => cheque.PayeeParty).WithMany()
+                .HasForeignKey(cheque => cheque.PayeePartyId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(cheque => cheque.BatchId).IsUnique()
+                .HasDatabaseName("UX_promoter_payment_cheques_batch");
+            entity.HasIndex(cheque => new { cheque.TreasuryAccountId, cheque.ChequeNumber }).IsUnique()
+                .HasDatabaseName("UX_promoter_payment_cheques_account_number");
         });
 
         modelBuilder.Entity<DepositSettlementRecord>(entity =>
@@ -1127,6 +1165,21 @@ public sealed class PromoterPaymentBatchLineEventRecord
     public long NewAmountCentimes { get; set; }
     public string? Reason { get; set; }
     public long RecordedAtUtcUnixMs { get; set; }
+}
+
+public sealed class PromoterPaymentChequeRecord
+{
+    public Guid Id { get; set; }
+    public Guid BatchId { get; set; }
+    public PromoterPaymentBatchRecord? Batch { get; set; }
+    public Guid TreasuryAccountId { get; set; }
+    public TreasuryAccountRecord? TreasuryAccount { get; set; }
+    public Guid PayeePartyId { get; set; }
+    public PartyRecord? PayeeParty { get; set; }
+    public string ChequeNumber { get; set; } = string.Empty;
+    public DateOnly ChequeDate { get; set; }
+    public long AmountCentimes { get; set; }
+    public long IssuedAtUtcUnixMs { get; set; }
 }
 
 public sealed class DepositSettlementRecord

@@ -1,0 +1,85 @@
+using NotaryPro.Application.Abstractions;
+using NotaryPro.Domain.Treasury;
+
+namespace NotaryPro.Application.Workspace;
+
+public sealed class PromoterPaymentChequeService(
+    IPromoterPaymentBatchService batches,
+    IPromoterPaymentChequeRepository cheques) : IPromoterPaymentChequeService
+{
+    private readonly IPromoterPaymentBatchService _batches =
+        batches ?? throw new ArgumentNullException(nameof(batches));
+    private readonly IPromoterPaymentChequeRepository _cheques =
+        cheques ?? throw new ArgumentNullException(nameof(cheques));
+
+    public async Task<PromoterPaymentChequeSnapshot> IssueAsync(
+        Guid batchId,
+        string chequeNumber,
+        DateOnly chequeDate,
+        CancellationToken cancellationToken = default)
+    {
+        if (batchId == Guid.Empty)
+            throw new ArgumentException("A valid approved batch is required.", nameof(batchId));
+
+        var normalizedNumber = chequeNumber?.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedNumber)
+            || normalizedNumber.Length > 40
+            || normalizedNumber.Any(char.IsControl))
+            throw new ArgumentException("A cheque number of 1 to 40 printable characters is required.", nameof(chequeNumber));
+        if (chequeDate == DateOnly.MinValue)
+            throw new ArgumentException("A valid cheque date is required.", nameof(chequeDate));
+
+        var batch = await _batches.GetAsync(batchId, cancellationToken)
+            ?? throw new KeyNotFoundException("The selected promoter batch does not exist.");
+        if (batch.Status != PromoterPaymentBatchStatus.Approved)
+            throw new InvalidOperationException("A promoter cheque can only be issued for an approved batch.");
+
+        var included = batch.Lines
+            .Where(item => item.Decision == PromoterPaymentBatchLineDecision.Included)
+            .ToArray();
+        var total = included.Aggregate(0L, (sum, item) => checked(sum + item.ProposedAmountCentimes));
+        if (included.Length == 0 || total <= 0 || total != batch.TotalAmountCentimes)
+            throw new InvalidDataException("The approved batch line total does not match its stored total.");
+
+        return await _cheques.IssueAsync(
+            batchId, normalizedNumber, chequeDate, cancellationToken);
+    }
+
+    public async Task<PromoterPaymentReportSnapshot> GetReportAsync(
+        Guid batchId,
+        CancellationToken cancellationToken = default)
+    {
+        if (batchId == Guid.Empty)
+            throw new ArgumentException("A valid batch identifier is required.", nameof(batchId));
+
+        var batch = await _batches.GetAsync(batchId, cancellationToken)
+            ?? throw new KeyNotFoundException("The selected promoter batch does not exist.");
+        if (batch.Status != PromoterPaymentBatchStatus.Approved || batch.ApprovedAtUtc is null)
+            throw new InvalidOperationException("A report can only be produced from an approved promoter batch.");
+
+        var cheque = await _cheques.GetByBatchIdAsync(batchId, cancellationToken)
+            ?? throw new InvalidOperationException("The promoter cheque has not been registered for this batch.");
+
+        var lines = batch.Lines
+            .Where(item => item.Decision == PromoterPaymentBatchLineDecision.Included)
+            .OrderBy(item => item.SourceDate)
+            .ThenBy(item => item.AllocationDate)
+            .ThenBy(item => item.OfficeFileReference, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.Id)
+            .ToArray();
+        var total = lines.Aggregate(0L, (sum, item) => checked(sum + item.ProposedAmountCentimes));
+        if (total <= 0 || total != batch.TotalAmountCentimes || total != cheque.AmountCentimes)
+            throw new InvalidDataException("The report total, approved batch total and cheque amount do not match.");
+
+        return new PromoterPaymentReportSnapshot(
+            batch.Id,
+            batch.PromoterName,
+            cheque.TreasuryAccountCode,
+            batch.PeriodStart,
+            batch.PeriodEnd,
+            batch.ApprovedAtUtc.Value,
+            total,
+            cheque,
+            lines);
+    }
+}
