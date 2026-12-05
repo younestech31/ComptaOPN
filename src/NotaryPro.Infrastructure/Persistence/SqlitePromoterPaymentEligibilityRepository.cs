@@ -46,6 +46,14 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                 .ToListAsync(token);
 
             var sourceIds = sourceRecords.Select(item => item.Id).ToArray();
+            // A deposit source receipt is represented by its net settlement cheque,
+            // not as a client allocation. Excluding it here prevents counting
+            // the same incoming funds once as an allocation and again as a deposit.
+            var depositSourceLedgerEntryIds = await context.OfficeDeposits.AsNoTracking()
+                .Where(item => item.SourceLedgerEntryId.HasValue)
+                .Select(item => item.SourceLedgerEntryId!.Value)
+                .ToArrayAsync(token);
+
             var allocationRecords = sourceIds.Length == 0
                 ? []
                 : await context.SdcClientLedgerEntries.AsNoTracking()
@@ -56,6 +64,7 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                         && item.Context != null
                         && item.Context.PromoterPartyId == promoterPartyId
                         && sourceIds.Contains(item.SourceLedgerEntryId)
+                        && !depositSourceLedgerEntryIds.Contains(item.SourceLedgerEntryId)
                         && item.OccurredOn >= periodStart
                         && item.OccurredOn <= periodEnd)
                     .OrderBy(item => item.OccurredOn)
@@ -242,6 +251,9 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                 .Include(item => item.Settlement)!
                     .ThenInclude(item => item!.Cheques)
                         .ThenInclude(item => item.Events)
+                .Include(item => item.Settlement)!
+                    .ThenInclude(item => item!.Cheques)
+                        .ThenInclude(item => item.BatchEvents)
                 .Where(item => item.TreasuryAccountId == sdcAccountId
                     && item.OccurredOn >= periodStart
                     && item.OccurredOn <= periodEnd
@@ -251,6 +263,17 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                 .OrderBy(item => item.OccurredOn)
                 .ThenBy(item => item.Reference)
                 .ToListAsync(token);
+
+            var depositSourceIds = matchingDeposits
+                .Where(item => item.SourceLedgerEntryId.HasValue)
+                .Select(item => item.SourceLedgerEntryId!.Value)
+                .Distinct()
+                .ToArray();
+            var depositSources = depositSourceIds.Length == 0
+                ? new Dictionary<Guid, LedgerEntryRecord>()
+                : await context.LedgerEntries.AsNoTracking()
+                    .Where(item => depositSourceIds.Contains(item.Id))
+                    .ToDictionaryAsync(item => item.Id, token);
 
             foreach (var deposit in matchingDeposits)
             {
@@ -265,7 +288,7 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                 var netCheque = deposit.Settlement?.Cheques
                     .SingleOrDefault(item => item.ChequeType == DepositSettlementChequeType.Net);
 
-                var blockedReason = deposit.Status switch
+                string? blockedReason = deposit.Status switch
                 {
                     OfficeDepositStatus.PendingTaxVerification =>
                         "الوديعة لم تستكمل التحقق الجبائي؛ لا يمكن اعتماد صافي نهائي.",
@@ -274,17 +297,69 @@ public sealed class SqlitePromoterPaymentEligibilityRepository(
                     OfficeDepositStatus.SettlementPrepared when netCheque is null =>
                         "لا يوجد شيك صافٍ موجب مرتبط بالتسوية.",
                     OfficeDepositStatus.SettlementPrepared when netCheque!.Events.Count > 0 =>
-                        "بدأت دورة شيك الصافي بالفعل؛ يُستبعد من دفعة أخرى منعاً لازدواج الدفع.",
+                        "بدأت دورة شيك الصافي بصورة فردية؛ لا يجوز إدراجه في دفعة مجمعة.",
+                    OfficeDepositStatus.SettlementPrepared when netCheque!.BatchEvents.Count > 0 =>
+                        "شيك الصافي محجوز أو مدفوع من خلال دفعة مرقٍ سابقة.",
                     OfficeDepositStatus.SettlementPrepared when deposit.SourceLedgerEntryId is null =>
-                        "الوديعة مسجلة كالتزام، لكنها لا ترتبط حالياً بقيد قبض SDC مرحّل؛ لا تُحتسب ضمن الأموال المحصلة حتى يثبت مصدر التحصيل.",
+                        "الوديعة لا ترتبط بقيد قبض SDC مصدر؛ لا تُحتسب ضمن الأموال المحصلة.",
+                    OfficeDepositStatus.SettlementPrepared when deposit.OfficeFile is null =>
+                        "الوديعة لا ترتبط بملف توثيق صالح.",
                     OfficeDepositStatus.SettlementPrepared =>
-                        "مصدر قبض SDC مثبت، لكن صافي الوديعة ما زال محجوباً حتى تنفيذ مسار حجزه داخل دفعة المرقي وإثبات صرف الشيك المجمع؛ لا يجوز إصدار شيك الصافي مستقلاً.",
+                        null,
                     OfficeDepositStatus.Settled =>
                         "تمت تسوية الوديعة؛ لا يجوز إعادة إدراج صافيها في دفعة أخرى.",
                     OfficeDepositStatus.Cancelled =>
                         "الوديعة ملغاة.",
                     _ => "الوديعة غير مؤهلة."
                 };
+
+                if (blockedReason is null)
+                {
+                    if (netCheque is null
+                        || netCheque.ChequeType != DepositSettlementChequeType.Net
+                        || netCheque.AmountCentimes != netAmountCentimes
+                        || netCheque.PayeePartyId != deposit.RightsHolderPartyId)
+                    {
+                        blockedReason = "بيانات شيك الصافي لا تطابق تسوية الوديعة أو صاحب الحق.";
+                    }
+                    else if (deposit.SourceLedgerEntryId is not Guid sourceId
+                        || !depositSources.TryGetValue(sourceId, out var source)
+                        || source.TreasuryAccountId != sdcAccountId
+                        || source.Status != LedgerEntryStatus.Posted
+                        || source.Direction != LedgerDirection.Receipt
+                        || source.AmountCentimes != deposit.OriginalAmountCentimes)
+                    {
+                        blockedReason = "قيد مصدر الوديعة ليس قبض SDC مرحّلاً بالمبلغ الأصلي المطابق.";
+                    }
+                    else
+                    {
+                        eligible.Add(new PromoterPaymentCandidate(
+                            netCheque.Id,
+                            PromoterPaymentCandidateSourceType.DepositNet,
+                            promoterPartyId,
+                            promoter.DisplayName,
+                            null,
+                            null,
+                            deposit.OfficeFileId,
+                            deposit.OfficeFile!.Reference,
+                            null,
+                            null,
+                            deposit.OccurredOn,
+                            null,
+                            deposit.Reference,
+                            null,
+                            null,
+                            Money.FromCentimes(deposit.OriginalAmountCentimes),
+                            Money.FromCentimes(deposit.OriginalAmountCentimes),
+                            Money.FromCentimes(deposit.Settlement!.TaxAmountCentimes),
+                            Money.Zero,
+                            Money.FromCentimes(netAmountCentimes),
+                            source.Id,
+                            deposit.Id,
+                            netCheque.Id));
+                        continue;
+                    }
+                }
 
                 blocked.Add(new PromoterPaymentBlockedItem(
                     netCheque?.Id ?? deposit.Id,
