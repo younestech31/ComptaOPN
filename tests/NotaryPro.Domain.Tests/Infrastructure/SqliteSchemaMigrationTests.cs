@@ -59,6 +59,26 @@ public sealed class SqliteSchemaMigrationTests
                 FROM sqlite_master
                 WHERE type = 'trigger' AND name = 'TR_promoter_payment_cheques_insert_approved_batch_only';
                 """) > 0);
+            Assert.Equal(1L, ExecuteScalarLong(connection, """
+                SELECT COUNT(*) FROM sqlite_master
+                WHERE type = 'trigger'
+                    AND name = 'TR_sdc_client_ledger_entries_block_deposit_source_allocation_insert';
+                """));
+            Assert.Equal(1L, ExecuteScalarLong(connection, """
+                SELECT COUNT(*) FROM sqlite_master
+                WHERE type = 'trigger'
+                    AND name = 'TR_sdc_client_ledger_entries_block_deposit_source_allocation_update';
+                """));
+            Assert.Equal(1L, ExecuteScalarLong(connection, """
+                SELECT COUNT(*) FROM sqlite_master
+                WHERE type = 'trigger'
+                    AND name = 'TR_office_deposits_reject_preallocated_source_insert';
+                """));
+            Assert.Equal(1L, ExecuteScalarLong(connection, """
+                SELECT COUNT(*) FROM sqlite_master
+                WHERE type = 'trigger'
+                    AND name = 'TR_office_deposits_reject_preallocated_source_update';
+                """));
         }
         finally
         {
