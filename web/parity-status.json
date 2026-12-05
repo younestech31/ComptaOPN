@@ -2,13 +2,19 @@
   "accepted": false,
   "gates": {
     "windowsBuildAndStartupVerified": false,
-    "webBackendBuildVerified": false,
-    "encryptedStorageAndRestartVerified": false,
+    "webBackendBuildVerified": true,
+    "encryptedStorageAndRestartVerified": true,
     "allWorkflowDifferentialTestsPassed": false,
     "visualComparisonAgainstWindowsApproved": false,
     "backupEquivalentVerified": false,
     "restoreEquivalentVerified": false,
     "printingEquivalentVerified": false
   },
-  "note": "Source inventory and shared command bodies are not proof of Windows UI/behavior parity. No acceptance evidence has been produced in this environment."
+  "note": "Partial CI evidence only: backend builds and 3 real encrypted-SQLite HTTP tests passed on Windows/Linux; restart evidence recreates the host, not a separate OS process. No full Windows/web behavioral or visual acceptance.",
+  "evidence": {
+    "run": "https://github.com/younestech31/ComptaOPN/actions/runs/47526608192",
+    "commit": "b5320ff",
+    "webBackendBuildVerified": "Release Web build passed on ubuntu-latest and windows-latest. Native WPF build also passed; startup not tested.",
+    "encryptedStorageAndRestartVerified": "All 3 WebWorkflowTests passed on both systems, including OPN/SDC balances after host disposal/recreation, wrong-password rejection and non-plaintext database header. Browser installation failed before the browser workflow."
+  }
 }
