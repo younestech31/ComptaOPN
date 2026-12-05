@@ -63,6 +63,41 @@ public sealed class PromoterPaymentChequeTests
             Assert.Equal(Money.FromDinars(75000m).Centimes, cheque.AmountCentimes);
             Assert.Equal("SYN-PROMOTER-CHEQUE-001", cheque.ChequeNumber);
 
+            var lifecycle = await chequeService.GetLifecycleAsync(approved.Id, CancellationToken);
+            Assert.NotNull(lifecycle);
+            Assert.Equal(PromoterPaymentChequeStatus.Issued, lifecycle.Status);
+            Assert.Collection(lifecycle.Events, item =>
+            {
+                Assert.Equal(PromoterPaymentChequeEventType.Issued, item.EventType);
+                Assert.Equal(1, item.Sequence);
+            });
+            await Assert.ThrowsAsync<ArgumentException>(() => chequeService.RecordLifecycleEventAsync(
+                approved.Id, PromoterPaymentChequeEventType.Delivered, null, null, null, CancellationToken));
+            await chequeService.RecordLifecycleEventAsync(
+                approved.Id, PromoterPaymentChequeEventType.Delivered,
+                "SYN-PROMOTER-DELIVERY-001", null, null, CancellationToken);
+
+            var pendingDisbursement = await sdc.RegisterPendingAsync(
+                LedgerDirection.Disbursement,
+                Money.FromDinars(75000m),
+                new DateOnly(2026, 12, 5),
+                "SYN-PROMOTER-DISBURSEMENT-001",
+                null,
+                CancellationToken);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => chequeService.RecordLifecycleEventAsync(
+                approved.Id, PromoterPaymentChequeEventType.Cleared,
+                "SYN-PROMOTER-CLEARING-001", null, pendingDisbursement.Id, CancellationToken));
+            await sdc.PostAsync(pendingDisbursement.Id, "SYN-PROMOTER-POSTED-DISBURSEMENT-001", CancellationToken);
+            var balanceBeforeLifecycleClear = await sdc.GetPostedBalanceAsync(CancellationToken);
+            await chequeService.RecordLifecycleEventAsync(
+                approved.Id, PromoterPaymentChequeEventType.Cleared,
+                "SYN-PROMOTER-CLEARING-001", null, pendingDisbursement.Id, CancellationToken);
+            var clearedLifecycle = await chequeService.GetLifecycleAsync(approved.Id, CancellationToken);
+            Assert.NotNull(clearedLifecycle);
+            Assert.Equal(PromoterPaymentChequeStatus.Cleared, clearedLifecycle.Status);
+            Assert.Equal(3, clearedLifecycle.Events.Count);
+            Assert.Equal(balanceBeforeLifecycleClear, await sdc.GetPostedBalanceAsync(CancellationToken));
+
             var report = await chequeService.GetReportAsync(approved.Id, CancellationToken);
             Assert.Equal(approved.Id, report.BatchId);
             Assert.Equal(approved.PromoterName, report.PromoterName);
@@ -94,6 +129,14 @@ public sealed class PromoterPaymentChequeTests
                 using var delete = connection.CreateCommand();
                 delete.CommandText = "DELETE FROM promoter_payment_cheques;";
                 Assert.Throws<SqliteException>(() => delete.ExecuteNonQuery());
+
+                using var eventUpdate = connection.CreateCommand();
+                eventUpdate.CommandText = "UPDATE promoter_payment_cheque_events SET notes = 'tampered';";
+                Assert.Throws<SqliteException>(() => eventUpdate.ExecuteNonQuery());
+
+                using var eventDelete = connection.CreateCommand();
+                eventDelete.CommandText = "DELETE FROM promoter_payment_cheque_events;";
+                Assert.Throws<SqliteException>(() => eventDelete.ExecuteNonQuery());
             }
 
             var reread = await chequeService.GetReportAsync(approved.Id, CancellationToken);
