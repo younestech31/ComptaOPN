@@ -385,29 +385,15 @@ public sealed class PromoterPaymentEligibilityTests
                 using var updateLine = connection.CreateCommand();
                 updateLine.CommandText = """
                     UPDATE promoter_payment_batch_lines
-                    SET proposed_amount_centimes = proposed_amount_centimes + 1
-                    WHERE id = $lineId;
+                    SET proposed_amount_centimes = proposed_amount_centimes + 1;
                     """;
-                updateLine.Parameters.AddWithValue("$lineId", firstLine.Id.ToString("D"));
                 Assert.Throws<SqliteException>(() => updateLine.ExecuteNonQuery());
-
-                using var findEvent = connection.CreateCommand();
-                findEvent.CommandText = """
-                    SELECT id FROM promoter_payment_batch_line_events
-                    WHERE batch_id = $batchId
-                    ORDER BY sequence LIMIT 1;
-                    """;
-                findEvent.Parameters.AddWithValue("$batchId", firstDraft.Id.ToString("D"));
-                var eventId = Convert.ToString(findEvent.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
-                Assert.False(string.IsNullOrWhiteSpace(eventId));
 
                 using var updateEvent = connection.CreateCommand();
                 updateEvent.CommandText = """
                     UPDATE promoter_payment_batch_line_events
-                    SET reason = 'tamper'
-                    WHERE id = $eventId;
+                    SET reason = 'tamper';
                     """;
-                updateEvent.Parameters.AddWithValue("$eventId", eventId);
                 Assert.Throws<SqliteException>(() => updateEvent.ExecuteNonQuery());
             }
         }
