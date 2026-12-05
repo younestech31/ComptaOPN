@@ -149,6 +149,30 @@ public sealed class SqliteDepositSettlementRepository(
             return records.Select(FromRecord).ToArray();
         }, cancellationToken);
 
+    public Task<IReadOnlyList<DepositSettlementChequeBatchEvent>> ListChequeBatchEventsAsync(
+        Guid chequeId,
+        CancellationToken cancellationToken = default) =>
+        _database.WithContextAsync<IReadOnlyList<DepositSettlementChequeBatchEvent>>(async (context, token) =>
+        {
+            var records = await context.DepositSettlementChequeBatchEvents.AsNoTracking()
+                .Where(item => item.ChequeId == chequeId)
+                .OrderBy(item => item.Sequence)
+                .ToListAsync(token);
+
+            return records.Select(item => new DepositSettlementChequeBatchEvent(
+                item.Id,
+                item.ChequeId,
+                item.TreasuryAccountId,
+                item.Sequence,
+                item.EventType,
+                DateTimeOffset.FromUnixTimeMilliseconds(item.OccurredAtUtcUnixMs),
+                DateTimeOffset.FromUnixTimeMilliseconds(item.RecordedAtUtcUnixMs),
+                item.PromoterPaymentBatchId,
+                item.PromoterPaymentBatchLineId,
+                item.PromoterPaymentChequeId,
+                item.EvidenceReference)).ToArray();
+        }, cancellationToken);
+
     public Task AppendChequeEventAsync(
         DepositSettlementChequeEvent chequeEvent,
         CancellationToken cancellationToken = default)
