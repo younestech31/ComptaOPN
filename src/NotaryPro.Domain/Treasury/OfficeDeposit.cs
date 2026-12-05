@@ -21,7 +21,8 @@ public sealed class OfficeDeposit
         string reference,
         string? notes,
         DateTimeOffset createdAtUtc,
-        OfficeDepositStatus status)
+        OfficeDepositStatus status,
+        Guid? sourceLedgerEntryId)
     {
         Id = id;
         TreasuryAccountId = treasuryAccountId;
@@ -36,6 +37,7 @@ public sealed class OfficeDeposit
         Notes = notes;
         CreatedAtUtc = createdAtUtc;
         Status = status;
+        SourceLedgerEntryId = sourceLedgerEntryId;
     }
 
     public Guid Id { get; }
@@ -51,6 +53,7 @@ public sealed class OfficeDeposit
     public string? Notes { get; }
     public DateTimeOffset CreatedAtUtc { get; }
     public OfficeDepositStatus Status { get; }
+    public Guid? SourceLedgerEntryId { get; }
 
     public static OfficeDeposit Create(
         Guid treasuryAccountId,
@@ -63,16 +66,20 @@ public sealed class OfficeDeposit
         DateOnly occurredOn,
         string reference,
         string? notes,
-        DateTimeOffset createdAtUtc)
+        DateTimeOffset createdAtUtc,
+        Guid? sourceLedgerEntryId = null)
     {
         if (treasuryAccountId == Guid.Empty || accountCode is not (TreasuryAccountCode.OPN or TreasuryAccountCode.SDC) || officeFileId == Guid.Empty
             || depositorPartyId == Guid.Empty || rightsHolderPartyId == Guid.Empty
-            || beneficiaryPartyId == Guid.Empty)
+            || beneficiaryPartyId == Guid.Empty || sourceLedgerEntryId == Guid.Empty)
             throw new ArgumentException("Valid account, file, depositor, rights-holder, and optional beneficiary identifiers are required.");
         if (originalAmount <= Money.Zero)
             throw new ArgumentOutOfRangeException(nameof(originalAmount), "The original deposit amount must be positive.");
         if (occurredOn == DateOnly.MinValue || createdAtUtc == DateTimeOffset.MinValue)
             throw new ArgumentException("A valid deposit date and creation timestamp are required.");
+
+        if (sourceLedgerEntryId is not null && accountCode != TreasuryAccountCode.SDC)
+            throw new InvalidOperationException("Only an SDC deposit may be linked to a source receipt for promoter eligibility.");
 
         var normalizedReference = NormalizeRequired(reference, nameof(reference), 120);
         var normalizedNotes = NormalizeOptional(notes, nameof(notes), 500);
@@ -81,7 +88,7 @@ public sealed class OfficeDeposit
             Guid.NewGuid(), treasuryAccountId, accountCode, officeFileId,
             depositorPartyId, rightsHolderPartyId, beneficiaryPartyId,
             originalAmount, occurredOn, normalizedReference, normalizedNotes,
-            createdAtUtc.ToUniversalTime(), OfficeDepositStatus.PendingTaxVerification);
+            createdAtUtc.ToUniversalTime(), OfficeDepositStatus.PendingTaxVerification, sourceLedgerEntryId);
     }
 
     public static OfficeDeposit Rehydrate(
@@ -97,7 +104,8 @@ public sealed class OfficeDeposit
         string reference,
         string? notes,
         DateTimeOffset createdAtUtc,
-        OfficeDepositStatus status)
+        OfficeDepositStatus status,
+        Guid? sourceLedgerEntryId = null)
     {
         if (id == Guid.Empty || !Enum.IsDefined(status))
             throw new ArgumentException("A valid deposit identifier and status are required.");
@@ -109,7 +117,7 @@ public sealed class OfficeDeposit
             validated.DepositorPartyId, validated.RightsHolderPartyId,
             validated.BeneficiaryPartyId, validated.OriginalAmount,
             validated.OccurredOn, validated.Reference, validated.Notes,
-            validated.CreatedAtUtc, status);
+            validated.CreatedAtUtc, status, sourceLedgerEntryId);
     }
 
     private static string NormalizeRequired(string? value, string parameterName, int maxLength)
