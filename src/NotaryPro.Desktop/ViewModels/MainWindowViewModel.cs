@@ -167,6 +167,12 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _promoterOutgoingChequeNumber = string.Empty;
     private DateTime? _promoterOutgoingChequeDate = DateTime.Today;
     private string _promoterChequeSummaryText = "لا يوجد شيك مسجل للدفعة المحددة.";
+    private PromoterPaymentChequeEventType _selectedPromoterChequeEventType = PromoterPaymentChequeEventType.Delivered;
+    private string _promoterChequeEventEvidenceReference = string.Empty;
+    private string _promoterChequeEventNotes = string.Empty;
+    private Guid? _selectedPromoterChequeClearingEntryId;
+    private IReadOnlyList<LedgerEntry> _availablePromoterChequeClearingEntries = [];
+    private string _promoterChequeLifecycleSummaryText = "حدّد دفعة مرقٍ ثم حدّث سجل الشيك.";
     private PromoterPaymentReportSnapshot? _loadedPromoterPaymentReport;
 
     public MainWindowViewModel(
@@ -246,6 +252,8 @@ public sealed class MainWindowViewModel : ObservableObject
         IssuePromoterPaymentChequeCommand = new AsyncRelayCommand(IssuePromoterPaymentChequeAsync);
         RefreshPromoterPaymentReportCommand = new AsyncRelayCommand(RefreshPromoterPaymentReportAsync);
         PrintPromoterPaymentReportCommand = new AsyncRelayCommand(PrintPromoterPaymentReportAsync);
+        RecordPromoterPaymentChequeEventCommand = new AsyncRelayCommand(RecordPromoterPaymentChequeEventAsync);
+        RefreshPromoterPaymentChequeLifecycleCommand = new AsyncRelayCommand(RefreshPromoterPaymentChequeLifecycleAsync);
         AddPartyFileRoleCommand = new AsyncRelayCommand(AddPartyFileRoleAsync);
         RefreshPartyFileRolesCommand = new AsyncRelayCommand(RefreshAsync);
         _filesView = new ListCollectionView(Files);
@@ -321,6 +329,15 @@ public sealed class MainWindowViewModel : ObservableObject
             new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Rejected, "رفض الشيك"),
             new ChoiceItem<DepositSettlementChequeEventType>(DepositSettlementChequeEventType.Cancelled, "إلغاء الشيك")
         ];
+
+        PromoterPaymentChequeEventOptions =
+        [
+            new ChoiceItem<PromoterPaymentChequeEventType>(PromoterPaymentChequeEventType.Delivered, "تسليم الشيك"),
+            new ChoiceItem<PromoterPaymentChequeEventType>(PromoterPaymentChequeEventType.Cleared, "صرف/خصم الشيك"),
+            new ChoiceItem<PromoterPaymentChequeEventType>(PromoterPaymentChequeEventType.Returned, "إرجاع الشيك"),
+            new ChoiceItem<PromoterPaymentChequeEventType>(PromoterPaymentChequeEventType.Rejected, "رفض الشيك"),
+            new ChoiceItem<PromoterPaymentChequeEventType>(PromoterPaymentChequeEventType.Cancelled, "إلغاء الشيك")
+        ];
     }
 
     public ObservableCollection<OfficeFileRow> Files { get; } = [];
@@ -348,6 +365,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public ObservableCollection<PromoterPaymentBatchRow> PromoterPaymentBatchRows { get; } = [];
     public ObservableCollection<PromoterPaymentBatchLineRow> PromoterPaymentBatchLineRows { get; } = [];
     public ObservableCollection<PromoterPaymentReportLineRow> PromoterPaymentReportLineRows { get; } = [];
+    public ObservableCollection<PromoterPaymentChequeEventRow> PromoterPaymentChequeEventRows { get; } = [];
     public ICollectionView FilesView => _filesView;
 
     public IReadOnlyList<ChoiceItem<MovementKind>> MovementKindOptions { get; }
@@ -359,6 +377,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public IReadOnlyList<ChoiceItem<PartyFileRoleType>> PartyFileRoleOptions { get; }
     public IReadOnlyList<ChoiceItem<TreasuryAccountCode>> DepositAccountOptions { get; }
     public IReadOnlyList<ChoiceItem<DepositSettlementChequeEventType>> DepositSettlementChequeEventOptions { get; }
+    public IReadOnlyList<ChoiceItem<PromoterPaymentChequeEventType>> PromoterPaymentChequeEventOptions { get; }
+    public IReadOnlyList<ChoiceItem<Guid>> PromoterChequeClearingEntryOptions { get; private set; } = [];
     public IReadOnlyList<ChoiceItem<Guid>> SettlementClearingEntryOptions { get; private set; } = [];
     public IReadOnlyList<OfficeDepositRow> SettlementDepositOptions { get; private set; } = [];
     public IReadOnlyList<ChoiceItem<Guid>> PromoterEligibilityOptions { get; private set; } = [];
@@ -417,6 +437,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public ICommand IssuePromoterPaymentChequeCommand { get; }
     public ICommand RefreshPromoterPaymentReportCommand { get; }
     public ICommand PrintPromoterPaymentReportCommand { get; }
+    public ICommand RecordPromoterPaymentChequeEventCommand { get; }
+    public ICommand RefreshPromoterPaymentChequeLifecycleCommand { get; }
 
     public string NewFileReference
     {
@@ -790,6 +812,11 @@ public sealed class MainWindowViewModel : ObservableObject
     public string PromoterOutgoingChequeNumber { get => _promoterOutgoingChequeNumber; set => SetProperty(ref _promoterOutgoingChequeNumber, value); }
     public DateTime? PromoterOutgoingChequeDate { get => _promoterOutgoingChequeDate; set => SetProperty(ref _promoterOutgoingChequeDate, value); }
     public string PromoterChequeSummaryText { get => _promoterChequeSummaryText; private set => SetProperty(ref _promoterChequeSummaryText, value); }
+    public PromoterPaymentChequeEventType SelectedPromoterChequeEventType { get => _selectedPromoterChequeEventType; set => SetProperty(ref _selectedPromoterChequeEventType, value); }
+    public string PromoterChequeEventEvidenceReference { get => _promoterChequeEventEvidenceReference; set => SetProperty(ref _promoterChequeEventEvidenceReference, value); }
+    public string PromoterChequeEventNotes { get => _promoterChequeEventNotes; set => SetProperty(ref _promoterChequeEventNotes, value); }
+    public Guid? SelectedPromoterChequeClearingEntryId { get => _selectedPromoterChequeClearingEntryId; set => SetProperty(ref _selectedPromoterChequeClearingEntryId, value); }
+    public string PromoterChequeLifecycleSummaryText { get => _promoterChequeLifecycleSummaryText; private set => SetProperty(ref _promoterChequeLifecycleSummaryText, value); }
     public Guid? SelectedDepositSettlementId
     {
         get => _selectedDepositSettlementId;
@@ -2343,6 +2370,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 DateOnly.FromDateTime(PromoterOutgoingChequeDate.Value));
             var report = await _promoterPaymentChequeService.GetReportAsync(batchId);
             LoadPromoterPaymentReport(report);
+            await RefreshPromoterPaymentChequeLifecycleAsync();
             PromoterChequeSummaryText =
                 $"سُجل الشيك رقم {cheque.ChequeNumber} بتاريخ {cheque.ChequeDate:dd/MM/yyyy} " +
                 $"لصالح {cheque.PayeeName} بمبلغ {(cheque.AmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR"))} دج على حساب {cheque.TreasuryAccountCode}.";
@@ -2368,6 +2396,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
             var report = await _promoterPaymentChequeService.GetReportAsync(batchId);
             LoadPromoterPaymentReport(report);
+            await RefreshPromoterPaymentChequeLifecycleAsync();
             PromoterChequeSummaryText =
                 $"الشيك {report.Cheque.ChequeNumber} | {report.Cheque.ChequeDate:dd/MM/yyyy} | " +
                 $"{report.Cheque.PayeeName} | {report.TreasuryAccountCode} | " +
@@ -2410,6 +2439,162 @@ public sealed class MainWindowViewModel : ObservableObject
                 (line.ProposedAmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR"))));
         }
     }
+
+    private async Task RefreshPromoterPaymentChequeLifecycleAsync()
+    {
+        try
+        {
+            if (SelectedPromoterPaymentBatchId is not Guid batchId)
+            {
+                PromoterPaymentChequeEventRows.Clear();
+                PromoterChequeClearingEntryOptions = [];
+                SelectedPromoterChequeClearingEntryId = null;
+                PromoterChequeLifecycleSummaryText = "اختر دفعة مرقٍ لعرض سجل الشيك.";
+                return;
+            }
+
+            var lifecycle = await _promoterPaymentChequeService.GetLifecycleAsync(batchId);
+            if (lifecycle is null)
+            {
+                PromoterPaymentChequeEventRows.Clear();
+                PromoterChequeClearingEntryOptions = [];
+                SelectedPromoterChequeClearingEntryId = null;
+                PromoterChequeLifecycleSummaryText = "لم يصدر شيك لهذه الدفعة بعد.";
+                return;
+            }
+
+            PromoterPaymentChequeEventRows.Clear();
+            foreach (var item in lifecycle.Events.OrderBy(item => item.Sequence))
+            {
+                PromoterPaymentChequeEventRows.Add(new PromoterPaymentChequeEventRow(
+                    item.Sequence,
+                    GetPromoterChequeEventLabel(item.EventType),
+                    item.OccurredAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.GetCultureInfo("fr-FR")),
+                    item.EvidenceReference ?? "—",
+                    item.Notes ?? "—",
+                    item.TreasuryLedgerEntryId?.ToString() ?? "—"));
+            }
+
+            PromoterChequeLifecycleSummaryText =
+                $"حالة الشيك: {GetPromoterChequeStatusLabel(lifecycle.Status)} | " +
+                $"رقم {lifecycle.Cheque.ChequeNumber} | " +
+                $"{(lifecycle.Cheque.AmountCentimes / 100m).ToString("N2", CultureInfo.GetCultureInfo("fr-FR"))} دج | SDC";
+
+            _availablePromoterChequeClearingEntries = await _sdcLedger.ListRecentAsync(500);
+            var matchingEntries = _availablePromoterChequeClearingEntries
+                .Where(item => item.TreasuryAccountId == lifecycle.Cheque.TreasuryAccountId
+                    && item.Status == LedgerEntryStatus.Posted
+                    && item.Direction == LedgerDirection.Disbursement
+                    && item.Amount.Centimes == lifecycle.Cheque.AmountCentimes)
+                .ToArray();
+            PromoterChequeClearingEntryOptions = matchingEntries
+                .Select(item => new ChoiceItem<Guid>(
+                    item.Id,
+                    $"{item.OccurredOn:dd/MM/yyyy} | {item.Amount.ToDinars():N2} دج | {item.Reference ?? "بلا مرجع"}"))
+                .ToArray();
+
+            if (SelectedPromoterChequeClearingEntryId is Guid selectedId
+                && PromoterChequeClearingEntryOptions.All(item => item.Value != selectedId))
+                SelectedPromoterChequeClearingEntryId = null;
+            if (SelectedPromoterChequeClearingEntryId is null)
+                SelectedPromoterChequeClearingEntryId = PromoterChequeClearingEntryOptions.FirstOrDefault()?.Value;
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تحديث سجل شيك المرقي: {exception.Message}";
+        }
+    }
+
+    private async Task RecordPromoterPaymentChequeEventAsync()
+    {
+        try
+        {
+            if (SelectedPromoterPaymentBatchId is not Guid batchId)
+            {
+                StatusMessage = "اختر دفعة مرقٍ أولاً.";
+                return;
+            }
+
+            Guid? ledgerEntryId = null;
+            var evidence = PromoterChequeEventEvidenceReference;
+            var notes = PromoterChequeEventNotes;
+            switch (SelectedPromoterChequeEventType)
+            {
+                case PromoterPaymentChequeEventType.Delivered:
+                case PromoterPaymentChequeEventType.Cleared:
+                    if (string.IsNullOrWhiteSpace(evidence))
+                    {
+                        StatusMessage = "أدخل مرجع وصل التسليم أو مستند صرف الشيك.";
+                        return;
+                    }
+                    if (SelectedPromoterChequeEventType == PromoterPaymentChequeEventType.Cleared)
+                    {
+                        if (SelectedPromoterChequeClearingEntryId is not Guid selectedEntryId)
+                        {
+                            StatusMessage = "اختر قيد دفع SDC مرحّلاً ومطابقاً لقيمة الشيك.";
+                            return;
+                        }
+                        ledgerEntryId = selectedEntryId;
+                    }
+                    break;
+
+                case PromoterPaymentChequeEventType.Returned:
+                case PromoterPaymentChequeEventType.Rejected:
+                case PromoterPaymentChequeEventType.Cancelled:
+                    if (string.IsNullOrWhiteSpace(notes))
+                    {
+                        StatusMessage = "تسجيل الإرجاع أو الرفض أو الإلغاء يتطلب سبباً.";
+                        return;
+                    }
+                    break;
+
+                default:
+                    StatusMessage = "نوع حدث الشيك غير صالح.";
+                    return;
+            }
+
+            await _promoterPaymentChequeService.RecordLifecycleEventAsync(
+                batchId,
+                SelectedPromoterChequeEventType,
+                evidence,
+                notes,
+                ledgerEntryId);
+            PromoterChequeEventEvidenceReference = string.Empty;
+            PromoterChequeEventNotes = string.Empty;
+            await RefreshPromoterPaymentChequeLifecycleAsync();
+            StatusMessage = SelectedPromoterChequeEventType == PromoterPaymentChequeEventType.Cleared
+                ? "ثُبت صرف الشيك بربطه بقيد دفع SDC مرحّل ومطابق؛ لم ينشأ أي قيد جديد."
+                : "حُفظ حدث الشيك في سجل المراجعة دون تعديل القيود المالية.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = $"تعذر تسجيل حدث شيك المرقي: {exception.Message}";
+        }
+    }
+
+    private static string GetPromoterChequeEventLabel(PromoterPaymentChequeEventType eventType) =>
+        eventType switch
+        {
+            PromoterPaymentChequeEventType.Issued => "إصدار",
+            PromoterPaymentChequeEventType.Delivered => "تسليم",
+            PromoterPaymentChequeEventType.Cleared => "صرف/خصم",
+            PromoterPaymentChequeEventType.Returned => "مرتجع",
+            PromoterPaymentChequeEventType.Rejected => "مرفوض",
+            PromoterPaymentChequeEventType.Cancelled => "ملغى",
+            _ => "غير معروف"
+        };
+
+    private static string GetPromoterChequeStatusLabel(PromoterPaymentChequeStatus status) =>
+        status switch
+        {
+            PromoterPaymentChequeStatus.Issued => "صادر",
+            PromoterPaymentChequeStatus.Delivered => "مسلّم",
+            PromoterPaymentChequeStatus.Cleared => "مصروف/مخصوم",
+            PromoterPaymentChequeStatus.Returned => "مرتجع",
+            PromoterPaymentChequeStatus.Rejected => "مرفوض",
+            PromoterPaymentChequeStatus.Cancelled => "ملغى",
+            _ => "غير معروف"
+        };
 
     private Task PrintPromoterPaymentReportAsync()
     {
@@ -2872,6 +3057,13 @@ public sealed record DepositSettlementRow(Guid Id, Guid DepositId, string Deposi
 public sealed record DepositSettlementChequeRow(Guid Id, Guid TreasuryAccountId, long AmountCentimes, string ChequeTypeLabel, string PayeeName, string AmountText, string StatusLabel, string ChequeNumber, string EvidenceReference, string Notes);
 public sealed record PromoterPaymentCandidateRow(Guid Id, string SourceTypeLabel, string ClientName, string OfficeFileReference, string ProjectReference, string PropertyUnitReference, string SourceDateText, string AllocationDateText, string SourceReference, string FundingReference, string FundingPartyName, string SourceAmountText, string OriginalAllocatedAmountText, string CorrectedAmountText, string ReservedAmountText, string EligibleAmountText);
 public sealed record PromoterPaymentBatchRow(Guid Id, string PromoterName, string PeriodText, string TotalAmountText, string StatusLabel, int ItemCount, int IncludedCount);
+public sealed record PromoterPaymentChequeEventRow(
+    int Sequence,
+    string EventTypeLabel,
+    string OccurredAtText,
+    string EvidenceReference,
+    string Notes,
+    string TreasuryLedgerEntryIdText);
 public sealed record PromoterPaymentReportLineRow(
     string ClientName,
     string OfficeFileReference,
