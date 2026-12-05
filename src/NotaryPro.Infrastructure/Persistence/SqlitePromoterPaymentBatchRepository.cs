@@ -635,38 +635,31 @@ public sealed class SqlitePromoterPaymentBatchRepository(
         var batch = await context.PromoterPaymentBatches.AsNoTracking()
             .Include(item => item.PromoterParty)
             .Include(item => item.Lines)
+            .Include(item => item.DepositNetLines)
+                .ThenInclude(item => item.OfficeFile)
             .SingleOrDefaultAsync(item => item.Id == batchId, cancellationToken)
             ?? throw new KeyNotFoundException("The promoter batch does not exist.");
 
         var lines = batch.Lines
+            .Select(item => new PromoterPaymentBatchLineSnapshot(
+                item.Id, item.AllocationEntryId, item.SourceLedgerEntryId, item.SourceType,
+                item.ClientName, item.OfficeFileReference, item.ProjectReference, item.PropertyUnitReference,
+                item.SourceDate, item.AllocationDate, item.SourceReference, item.FundingReference, item.FundingPartyName,
+                item.SourceAmountCentimes, item.OriginalAllocatedAmountCentimes, item.CorrectedAmountCentimes,
+                item.ReservedBeforeDraftCentimes, item.AvailableAtDraftCentimes, item.ProposedAmountCentimes,
+                item.Decision, item.ReviewReason, item.CorrectedAtApprovalCentimes,
+                item.ReservedAtApprovalCentimes, item.AvailableAtApprovalCentimes))
+            .Concat(batch.DepositNetLines.Select(item => new PromoterPaymentBatchLineSnapshot(
+                item.Id, null, item.SourceLedgerEntryId, PromoterPaymentCandidateSourceType.DepositNet,
+                null, item.OfficeFile?.Reference ?? string.Empty, null, null,
+                item.SourceDate, null, item.SourceReference, item.FundingReference, item.FundingPartyName,
+                item.SourceAmountCentimes, item.SourceAmountCentimes, item.TaxAmountCentimes,
+                0, item.AvailableAtDraftCentimes, item.ProposedAmountCentimes,
+                item.Decision, item.ReviewReason, null, item.ReservedAtApprovalCentimes,
+                item.AvailableAtApprovalCentimes, item.DepositId, item.SettlementChequeId)))
             .OrderBy(item => item.SourceDate)
             .ThenBy(item => item.AllocationDate)
             .ThenBy(item => item.Id)
-            .Select(item => new PromoterPaymentBatchLineSnapshot(
-                item.Id,
-                item.AllocationEntryId,
-                item.SourceLedgerEntryId,
-                item.SourceType,
-                item.ClientName,
-                item.OfficeFileReference,
-                item.ProjectReference,
-                item.PropertyUnitReference,
-                item.SourceDate,
-                item.AllocationDate,
-                item.SourceReference,
-                item.FundingReference,
-                item.FundingPartyName,
-                item.SourceAmountCentimes,
-                item.OriginalAllocatedAmountCentimes,
-                item.CorrectedAmountCentimes,
-                item.ReservedBeforeDraftCentimes,
-                item.AvailableAtDraftCentimes,
-                item.ProposedAmountCentimes,
-                item.Decision,
-                item.ReviewReason,
-                item.CorrectedAtApprovalCentimes,
-                item.ReservedAtApprovalCentimes,
-                item.AvailableAtApprovalCentimes))
             .ToArray();
 
         return new PromoterPaymentBatchSnapshot(
