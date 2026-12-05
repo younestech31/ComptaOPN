@@ -713,6 +713,7 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
             entity.Property(deposit => deposit.DepositorPartyId).HasColumnName("depositor_party_id").IsRequired();
             entity.Property(deposit => deposit.RightsHolderPartyId).HasColumnName("rights_holder_party_id").IsRequired();
             entity.Property(deposit => deposit.BeneficiaryPartyId).HasColumnName("beneficiary_party_id");
+            entity.Property(deposit => deposit.SourceLedgerEntryId).HasColumnName("source_ledger_entry_id");
             entity.Property(deposit => deposit.OriginalAmountCentimes).HasColumnName("original_amount_centimes").IsRequired();
             entity.Property(deposit => deposit.OccurredOn).HasColumnName("occurred_on")
                 .HasConversion(
@@ -727,6 +728,13 @@ public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options) :
                 .HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.HasOne(deposit => deposit.TreasuryAccount).WithMany()
                 .HasForeignKey(deposit => deposit.TreasuryAccountId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(deposit => deposit.SourceLedgerEntry).WithMany()
+                .HasForeignKey(deposit => new { deposit.SourceLedgerEntryId, deposit.TreasuryAccountId })
+                .HasPrincipalKey(entry => new { entry.Id, entry.TreasuryAccountId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(deposit => deposit.SourceLedgerEntryId)
+                .IsUnique().HasFilter("source_ledger_entry_id IS NOT NULL")
+                .HasDatabaseName("UX_office_deposits_source_ledger_entry");
             entity.HasOne(deposit => deposit.OfficeFile).WithMany()
                 .HasForeignKey(deposit => deposit.OfficeFileId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(deposit => deposit.DepositorParty).WithMany()
@@ -1102,6 +1110,8 @@ public sealed class OfficeDepositRecord
     public PartyRecord? RightsHolderParty { get; set; }
     public Guid? BeneficiaryPartyId { get; set; }
     public PartyRecord? BeneficiaryParty { get; set; }
+    public Guid? SourceLedgerEntryId { get; set; }
+    public LedgerEntryRecord? SourceLedgerEntry { get; set; }
     public long OriginalAmountCentimes { get; set; }
     public DateOnly OccurredOn { get; set; }
     public string Reference { get; set; } = string.Empty;
