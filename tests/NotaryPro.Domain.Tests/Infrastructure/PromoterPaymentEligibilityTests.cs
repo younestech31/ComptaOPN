@@ -100,7 +100,7 @@ public sealed class PromoterPaymentEligibilityTests
             Assert.Equal(Money.FromDinars(60000m), bankCandidate.OriginalAllocatedAmount);
             Assert.Equal(Money.FromDinars(10000m), bankCandidate.CorrectedAmount);
             Assert.Equal(Money.FromDinars(50000m), bankCandidate.EligibleAmount);
-            Assert.Equal("SYN-ELIGIBILITY-CHQ-001", bankCandidate.FundingReference);
+            Assert.Equal("SYN-ELIGIBILITY-CHQ-001 | SYN-ELIGIBILITY-LOAN-001", bankCandidate.FundingReference);
             Assert.Equal("Synthetic Candidate Bank", bankCandidate.FundingPartyName);
             Assert.Equal(borrower.Id, bankCandidate.ClientPartyId);
             Assert.Equal(file.Id, bankCandidate.OfficeFileId);
