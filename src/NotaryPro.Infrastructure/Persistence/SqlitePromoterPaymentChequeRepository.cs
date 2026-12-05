@@ -69,6 +69,18 @@ public sealed class SqlitePromoterPaymentChequeRepository(
                 IssuedAtUtcUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
             context.PromoterPaymentCheques.Add(record);
+            var issuedAt = DateTimeOffset.FromUnixTimeMilliseconds(record.IssuedAtUtcUnixMs);
+            var issuedEvent = PromoterPaymentChequeEvent.Create(
+                record.Id,
+                record.TreasuryAccountId,
+                1,
+                PromoterPaymentChequeEventType.Issued,
+                issuedAt,
+                issuedAt,
+                null,
+                null,
+                null);
+            context.PromoterPaymentChequeEvents.Add(ToRecord(issuedEvent));
             await context.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
 
@@ -97,16 +109,134 @@ public sealed class SqlitePromoterPaymentChequeRepository(
             if (record is null)
                 return null;
 
-            return new PromoterPaymentChequeSnapshot(
-                record.Id,
-                record.BatchId,
-                record.TreasuryAccountId,
-                record.TreasuryAccount?.Code.ToString() ?? "SDC",
-                record.PayeePartyId,
-                record.PayeeParty?.DisplayName ?? string.Empty,
-                record.ChequeNumber,
-                record.ChequeDate,
-                record.AmountCentimes,
-                DateTimeOffset.FromUnixTimeMilliseconds(record.IssuedAtUtcUnixMs));
+            return ToChequeSnapshot(record);
         }, cancellationToken);
+
+    public Task<PromoterPaymentChequeLifecycleSnapshot?> GetLifecycleByBatchIdAsync(
+        Guid batchId,
+        CancellationToken cancellationToken = default) =>
+        _database.WithContextAsync(async (context, token) =>
+        {
+            var record = await context.PromoterPaymentCheques.AsNoTracking()
+                .Include(item => item.TreasuryAccount)
+                .Include(item => item.PayeeParty)
+                .Include(item => item.Events)
+                .SingleOrDefaultAsync(item => item.BatchId == batchId, token);
+            if (record is null)
+                return null;
+
+            var events = record.Events
+                .OrderBy(item => item.Sequence)
+                .Select(FromRecord)
+                .ToArray();
+            if (events.Length == 0)
+                throw new InvalidDataException("The promoter cheque is missing its initial Issued event.");
+
+            return new PromoterPaymentChequeLifecycleSnapshot(
+                ToChequeSnapshot(record),
+                PromoterPaymentChequeEvent.ToStatus(events[^1].EventType),
+                events);
+        }, cancellationToken);
+
+    public Task AddEventAsync(
+        PromoterPaymentChequeEvent chequeEvent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(chequeEvent);
+        return _database.WithContextAsync(async (context, token) =>
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(token);
+
+            var cheque = await context.PromoterPaymentCheques.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.Id == chequeEvent.ChequeId, token)
+                ?? throw new KeyNotFoundException($"Promoter cheque '{chequeEvent.ChequeId}' does not exist.");
+            if (cheque.TreasuryAccountId != chequeEvent.TreasuryAccountId)
+                throw new InvalidOperationException("The cheque event must reference the same SDC account as the issued cheque.");
+
+            var events = await context.PromoterPaymentChequeEvents.AsNoTracking()
+                .Where(item => item.ChequeId == cheque.Id)
+                .OrderBy(item => item.Sequence)
+                .ToListAsync(token);
+            if (events.Count == 0)
+                throw new InvalidDataException("The promoter cheque is missing its initial Issued event.");
+            if (chequeEvent.Sequence != events[^1].Sequence + 1)
+                throw new InvalidOperationException("The promoter cheque event sequence is stale. Refresh and retry.");
+
+            var currentStatus = PromoterPaymentChequeEvent.ToStatus(events[^1].EventType);
+            if (!PromoterPaymentChequeEvent.IsAllowedTransition(currentStatus, chequeEvent.EventType))
+                throw new InvalidOperationException($"The promoter cheque cannot transition from {currentStatus} to {chequeEvent.EventType}.");
+
+            if (chequeEvent.EventType == PromoterPaymentChequeEventType.Cleared)
+            {
+                var account = await context.TreasuryAccounts.AsNoTracking()
+                    .SingleOrDefaultAsync(item => item.Id == cheque.TreasuryAccountId, token);
+                if (account is null || account.Code != TreasuryAccountCode.SDC)
+                    throw new InvalidOperationException("A promoter cheque can only be cleared against the SDC treasury account.");
+
+                var ledgerEntryId = chequeEvent.TreasuryLedgerEntryId
+                    ?? throw new InvalidOperationException("A cleared promoter cheque must reference a posted SDC disbursement.");
+                var ledgerEntry = await context.LedgerEntries.AsNoTracking()
+                    .SingleOrDefaultAsync(item => item.Id == ledgerEntryId
+                        && item.TreasuryAccountId == cheque.TreasuryAccountId, token);
+                if (ledgerEntry is null
+                    || ledgerEntry.Status != LedgerEntryStatus.Posted
+                    || ledgerEntry.Direction != LedgerDirection.Disbursement
+                    || ledgerEntry.AmountCentimes != cheque.AmountCentimes)
+                    throw new InvalidOperationException("The linked SDC ledger entry must be a posted disbursement for the exact cheque amount.");
+
+                var alreadyLinked = await context.PromoterPaymentChequeEvents.AsNoTracking()
+                    .AnyAsync(item => item.TreasuryLedgerEntryId == ledgerEntryId, token);
+                if (alreadyLinked)
+                    throw new InvalidOperationException("This SDC disbursement is already linked to another promoter cheque.");
+            }
+            else if (chequeEvent.TreasuryLedgerEntryId is not null)
+            {
+                throw new InvalidOperationException("Only a Cleared event may reference a treasury ledger entry.");
+            }
+
+            context.PromoterPaymentChequeEvents.Add(ToRecord(chequeEvent));
+            await context.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+        }, cancellationToken);
+    }
+
+    private static PromoterPaymentChequeSnapshot ToChequeSnapshot(PromoterPaymentChequeRecord record) =>
+        new(
+            record.Id,
+            record.BatchId,
+            record.TreasuryAccountId,
+            record.TreasuryAccount?.Code.ToString() ?? "SDC",
+            record.PayeePartyId,
+            record.PayeeParty?.DisplayName ?? string.Empty,
+            record.ChequeNumber,
+            record.ChequeDate,
+            record.AmountCentimes,
+            DateTimeOffset.FromUnixTimeMilliseconds(record.IssuedAtUtcUnixMs));
+
+    private static PromoterPaymentChequeEventRecord ToRecord(PromoterPaymentChequeEvent chequeEvent) => new()
+    {
+        Id = chequeEvent.Id,
+        ChequeId = chequeEvent.ChequeId,
+        TreasuryAccountId = chequeEvent.TreasuryAccountId,
+        Sequence = chequeEvent.Sequence,
+        EventType = chequeEvent.EventType,
+        OccurredAtUtcUnixMs = chequeEvent.OccurredAtUtc.ToUnixTimeMilliseconds(),
+        RecordedAtUtcUnixMs = chequeEvent.RecordedAtUtc.ToUnixTimeMilliseconds(),
+        EvidenceReference = chequeEvent.EvidenceReference,
+        Notes = chequeEvent.Notes,
+        TreasuryLedgerEntryId = chequeEvent.TreasuryLedgerEntryId
+    };
+
+    private static PromoterPaymentChequeEvent FromRecord(PromoterPaymentChequeEventRecord record) =>
+        PromoterPaymentChequeEvent.Rehydrate(
+            record.Id,
+            record.ChequeId,
+            record.TreasuryAccountId,
+            record.Sequence,
+            record.EventType,
+            DateTimeOffset.FromUnixTimeMilliseconds(record.OccurredAtUtcUnixMs),
+            DateTimeOffset.FromUnixTimeMilliseconds(record.RecordedAtUtcUnixMs),
+            record.EvidenceReference,
+            record.Notes,
+            record.TreasuryLedgerEntryId);
 }
