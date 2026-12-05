@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Security.Cryptography;
 using NotaryPro.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -332,6 +333,79 @@ public sealed class WebWorkflowTests
             Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(directory, ".web-backup-staging")));
         }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Fact]
+    public async Task BackupFailureBeforeFirstByteReturnsJsonWithoutAttachmentOrVerifiedHashHeaders()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ComptaOPN-Backup-Error-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            using var office = new OfficeFactory(Path.Combine(directory, "office.db"));
+            using var factory = office.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+                services.AddSingleton<IStartupFilter, FailBackupResponseStartupFilter>()));
+            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = true });
+            client.DefaultRequestHeaders.Add("X-ComptaOPN", "1");
+            await Unlock(client);
+            using var response = await client.PostAsync("/api/backups/download", null, Token);
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+            Assert.Null(response.Content.Headers.ContentDisposition);
+            Assert.False(response.Headers.Contains("X-ComptaOPN-Backup-Sha256"));
+            Assert.False(string.IsNullOrWhiteSpace((await response.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("message").GetString()));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(directory, ".web-backup-staging")));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    private sealed class FailBackupResponseStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, continuation) =>
+            {
+                var original = context.Response.Body;
+                if (context.Request.Path == "/api/backups/download")
+                    context.Response.Body = new FailFirstWriteStream(original);
+                try { await continuation(); }
+                finally { context.Response.Body = original; }
+            });
+            next(app);
+        };
+    }
+
+    private sealed class FailFirstWriteStream(Stream inner) : Stream
+    {
+        private bool _failed;
+        private void FailOnce()
+        {
+            if (_failed) return;
+            _failed = true;
+            throw new IOException("Synthetic first response byte failure.");
+        }
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => inner.CanSeek;
+        public override bool CanWrite => inner.CanWrite;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => inner.Position = value; }
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override void SetLength(long value) => inner.SetLength(value);
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            FailOnce();
+            inner.Write(buffer, offset, count);
+        }
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            FailOnce();
+            await inner.WriteAsync(buffer, cancellationToken);
+        }
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
 
     // Only the transport is controlled; database snapshots still use the real encrypted SQLite provider.

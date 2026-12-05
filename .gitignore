@@ -50,3 +50,6 @@ src/NotaryPro.Web/wwwroot/
 web/dist/
 web/playwright-report/
 web/test-results/
+
+# Encrypted download staging must never be checked in, even with a custom database path.
+.web-backup-staging/
