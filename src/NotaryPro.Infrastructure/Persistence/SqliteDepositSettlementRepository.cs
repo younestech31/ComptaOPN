@@ -187,6 +187,12 @@ public sealed class SqliteDepositSettlementRepository(
             if (cheque is null)
                 throw new KeyNotFoundException($"Settlement cheque '{chequeEvent.ChequeId}' does not exist.");
 
+            var reservedInPromoterBatch = await context.DepositSettlementChequeBatchEvents.AsNoTracking()
+                .AnyAsync(item => item.ChequeId == cheque.Id
+                    && item.EventType == DepositSettlementChequeBatchEventType.ConsolidatedIntoPromoterBatch, token);
+            if (reservedInPromoterBatch)
+                throw new InvalidOperationException("A net settlement cheque reserved in a promoter batch cannot be issued or cleared individually.");
+
             var events = await context.DepositSettlementChequeEvents.AsNoTracking()
                 .Where(item => item.ChequeId == cheque.Id)
                 .OrderBy(item => item.Sequence)
@@ -229,32 +235,8 @@ public sealed class SqliteDepositSettlementRepository(
             context.DepositSettlementChequeEvents.Add(ToRecord(chequeEvent, cheque.TreasuryAccountId));
             await context.SaveChangesAsync(token);
 
-            var settlementCheques = await context.DepositSettlementCheques.AsNoTracking()
-                .Where(item => item.SettlementId == cheque.SettlementId)
-                .Select(item => item.Id)
-                .ToListAsync(token);
-            var everyChequeCleared = true;
-            foreach (var id in settlementCheques)
-            {
-                var lastEvent = await context.DepositSettlementChequeEvents.AsNoTracking()
-                    .Where(item => item.ChequeId == id)
-                    .OrderByDescending(item => item.Sequence)
-                    .FirstOrDefaultAsync(token);
-                if (lastEvent is null || lastEvent.EventType != DepositSettlementChequeEventType.Cleared)
-                {
-                    everyChequeCleared = false;
-                    break;
-                }
-            }
-
-            if (everyChequeCleared)
-            {
-                var settlement = await context.DepositSettlements
-                    .SingleAsync(item => item.Id == cheque.SettlementId, token);
-                var deposit = await context.OfficeDeposits
-                    .SingleAsync(item => item.Id == settlement.DepositId, token);
-                deposit.Status = OfficeDepositStatus.Settled;
-            }
+            await DepositSettlementCompletionUpdater.UpdateIfCompletedAsync(
+                context, cheque.SettlementId, token);
 
             await context.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
